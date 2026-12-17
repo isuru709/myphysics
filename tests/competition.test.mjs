@@ -19,7 +19,7 @@ test('configured empty, inactive, legacy, migrated and orphan exam types',()=>{
   assert.equal(cat.labels.get('empty'),'Monthly');
   assert.equal(cat.labels.has('mock'),false);
   assert.match(cat.labels.get('old'),/inactive/);
-  assert(cat.labels.has('other_id') && cat.labels.has('main'));
+  assert(cat.labels.has('other_id') && !cat.labels.has('main'));
 });
 test('exam type does not determine paper structure',()=>{
   const e={engine:3,scoringVersion,typeId:'custom'};
@@ -68,4 +68,15 @@ test('empty and missing boards stay distinct',async()=>{
   const make=exists=>({locked:true,ref:{collection(){return this},doc(){return this},get:async()=>({exists,data:()=>({rows:[]})})}});
   assert.equal(await sharedRows(make(false)),null);
   assert.deepEqual(await sharedRows(make(true)),[]);
+});
+
+test('empty database gives no invented exam types',()=>{
+  assert.equal(examCatalog([],[]).labels.size,0);
+  assert.deepEqual([...examCatalog([{id:'rev',name:'Revision'}],[]).labels],[['rev','Revision']]);
+});
+test('legacy options exist only while visible papers use them',()=>{
+  const papers=[{category:'main'},{typeId:'mock'},{category:'main'}];
+  assert.deepEqual([...examCatalog([],papers).labels],[['main','Main Tests'],['mock','Mock Tests']]);
+  assert.deepEqual([...examCatalog([],papers.slice(2)).labels],[['main','Main Tests']]);
+  assert.deepEqual([...examCatalog([{id:'m',name:'Main Tests'}],papers).labels.keys()],['m','mock']);
 });

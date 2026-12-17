@@ -5,7 +5,7 @@ const legacy=new Map([['main','Main Tests'],['mock','Mock Tests'],['unit_paper',
 const keyOf=e=>String(e.typeId||e.category||'other');
 const norm=s=>String(s).trim().toLowerCase().replace(/[_-]+/g,' ').replace(/\s+/g,' ');
 
-// Build the menu before filtering by publication, so an empty type stays selectable.
+// Keep configured types even without results. Legacy names only label existing papers.
 export function examCatalog(types,exams) {
   const labels=new Map(),aliases=new Map();
   const ordered=[...types].sort((a,b)=>(a.order??Infinity)-(b.order??Infinity)||String(a.name).localeCompare(String(b.name)));
@@ -15,7 +15,7 @@ export function examCatalog(types,exams) {
     const names=[key,label,label.replace(/ Tests$/,'')].map(norm);
     const matches=ordered.filter(t=>[t.canonicalName,t.name].some(v=>v && names.includes(norm(v))));
     if(matches.length===1)aliases.set(key,matches[0].id);
-    else labels.set(key,label);
+    else if(exams.some(e=>keyOf(e)===key))labels.set(key,label);
   }
   const type=e=>aliases.get(keyOf(e))||keyOf(e);
   for(const e of exams)if(!labels.has(type(e)))labels.set(type(e),e.typeName||e.categoryName||(type(e)==='other'?'Uncategorized':type(e)));

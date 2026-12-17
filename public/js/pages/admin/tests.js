@@ -1,3 +1,4 @@
+import { examCatalog } from '../../services/competition.js';
 import { legacyRows, saveLegacy, checkVersion, changeArchive } from '../../services/legacy-import.js';
 import { rosterByIndex } from '../../services/marks-csv.js';
 import { loadWorkbook } from '../../services/workbook.js';
@@ -16,18 +17,14 @@ import { renderDashboardLayout, attachLayoutListeners } from '../../layout.js';
 import { showToast, confirmDialog, formatDate } from '../../utils.js';
 import { ExamService } from '../../services/exam-service.js';
 
-let CATEGORIES = [];
+
 
 export async function renderAdminTests(container) {
   const batch = store.get('selectedBatch');
   
   const isAdmin = store.get('role') === 'admin';
-  CATEGORIES = await ExamService.getAllExamTypes();
+  const CATEGORIES = await ExamService.getAllExamTypes();
   if(!container.isConnected)return;
-  const legacy = {main:'Main Tests', mock:'Mock Tests', unit_paper:'Unit Paper', full_paper:'Full Paper'};
-  for (const [id,name] of Object.entries(legacy)) {
-    if (!CATEGORIES.some(c => c.id === id)) CATEGORIES.push({id,name,active:false,legacy:true});
-  }
   let currentCategory = CATEGORIES.length > 0 ? CATEGORIES[0].id : '';
 
   renderMarkup(container, renderDashboardLayout('Tests & Marks', `
@@ -40,7 +37,6 @@ export async function renderAdminTests(container) {
       <button class="btn btn-primary" id="create-test-btn">+ Create Test</button>
     </div>
     <div class="tabs mb-6" id="category-tabs" style="overflow-x: auto; white-space: nowrap;">
-      ${CATEGORIES.map((c, i) => `<button class="tab ${i === 0 ? 'active' : ''}" data-cat="${c.id}">${display(c.name)} ${c.legacy ? '(Legacy)' : c.active ? '' : '(Inactive)'}</button>`).join('')}
     </div>
     <div id="tests-list">
       <div class="skeleton skeleton-card mb-4"></div>
@@ -52,7 +48,25 @@ export async function renderAdminTests(container) {
 
   const list=document.getElementById('tests-list');
   const archive=document.getElementById('show-archive');
-  let archived=false, cached=null, request=0;
+  const tabs=container.querySelector('#category-tabs');
+  let catalog,archived=false,cached=null,request=0;
+  function refreshTabs(){
+    catalog=examCatalog(CATEGORIES,cached.filter(t=>!t.archived));
+    if(!catalog.labels.has(currentCategory))currentCategory=catalog.labels.keys().next().value||'';
+    tabs.replaceChildren();
+    for(const [id,name] of catalog.labels){
+      const tab=document.createElement('button');
+      tab.className='tab'+(currentCategory===id?' active':'');
+      tab.dataset.cat=id;
+      tab.textContent=name;
+      tab.onclick=()=>{
+        currentCategory=id;
+        for(const node of tabs.children)node.classList.toggle('active',node===tab);
+        loadTests(false);
+      };
+      tabs.append(tab);
+    }
+  }
   if(archive)archive.onclick=()=>{
     archived=!archived;
     archive.textContent=archived?'Active tests':'Archived tests';
@@ -80,9 +94,10 @@ export async function renderAdminTests(container) {
         const snap=await db.collection('batches').doc(batch).collection('tests').get({source:'server'});
         if(version!==request||!list.isConnected)return;
         cached=snap.docs.map(d=>({...d.data(),id:d.id}));
+        refreshTabs();
       }
       tests = cached.filter(t=>archived ? t.archived===true :
-        !t.archived && (t.typeId===currentCategory || t.category===currentCategory))
+        !t.archived && catalog.type(t)===currentCategory)
         .sort((a, b) => {
           const ta = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
           const tb = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
@@ -105,6 +120,11 @@ export async function renderAdminTests(container) {
   function renderTests() {
     const el = document.getElementById('tests-list');
     if(archived && !tests.length){el.textContent='No archived tests.';return}
+    if(!catalog.labels.size){
+      if(isAdmin)renderMarkup(el,'<div class="card">No exam types yet. <a class="btn btn-secondary" href="#/admin/exam-types">Manage exam types</a></div>');
+      else el.textContent='No tests available yet.';
+      return;
+    }
     if (tests.length === 0) {
       el.innerHTML = `<div class="empty-state"><div class="empty-state-icon">📝</div><div class="empty-state-title">No tests in this category</div><div class="empty-state-text">Create a test to get started</div></div>`;
       return;
@@ -662,16 +682,6 @@ export async function renderAdminTests(container) {
         document.getElementById('save-test').disabled = false;
         document.getElementById('save-test').textContent = 'Create Test';
       }
-    });
-  });
-
-  // Category tabs
-  document.querySelectorAll('#category-tabs .tab').forEach(tab => {
-    tab.addEventListener('click', () => {
-      document.querySelectorAll('#category-tabs .tab').forEach(t => t.classList.remove('active'));
-      tab.classList.add('active');
-      currentCategory = tab.dataset.cat;
-      loadTests(false);
     });
   });
 
