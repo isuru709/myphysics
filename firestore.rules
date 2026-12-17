@@ -16,6 +16,13 @@ service cloud.firestore {
     function active(p) { return p.status == 'approved' && p.get('banned', false) == false; }
     function roleIn(p, roles) { return active(p) && p.role in roles; }
     function admin() { return request.auth != null && roleIn(profile(), ['admin']); }
+    function recentAdmin() {
+      return admin() && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.auth_time >= request.time.toMillis() / 1000 - 300;
+    }
+    function deleting(d) { return d.get('deleting',false) == true; }
+    // Admin-only cross-batch preview, including tests under missing year documents.
+    match /{path=**}/tests/{testId} { allow list: if admin(); }
     function teacher() { return request.auth != null && online() && roleIn(profile(), ['instructor', 'sub-teacher']); }
     function staff() { return admin() || teacher(); }
     function student(p) { return online() && roleIn(p, ['student']) && request.auth.token.email_verified == true; }
@@ -87,9 +94,15 @@ service cloud.firestore {
     }
     match /examTypes/{id} {
       allow read: if approved();
-      allow write: if admin();
+      allow create: if admin() && !deleting(request.resource.data);
+      allow update: if admin() && !deleting(resource.data) && (!deleting(request.resource.data) ||
+        (recentAdmin() && request.resource.data.active == false));
+      allow delete: if recentAdmin() && deleting(resource.data);
     }
-    match /examTypeReservations/{id} { allow read, write: if admin(); }
+    match /examTypeReservations/{id} {
+      allow read, create, delete: if admin();
+      allow update: if admin() && request.resource.data.typeId == resource.data.typeId;
+    }
     match /settings/{id} {
       allow read: if approved();
       allow write: if admin();
@@ -257,17 +270,34 @@ service cloud.firestore {
             && matchingHistory(getAfter(/databases/$(database)/documents/batches/$(batchId)/tests/$(testId)/history/$(data.historyId)).data,uid,part,data.fields);
         }
         allow read: if marksAccess() || (learner() && resource.data.locked == true);
-        allow create, update: if admin() && (request.resource.data.get('archived',false) == false ||
-          (request.resource.data.locked == false && request.resource.data.ranksShared == false));
+        function validTest(d) {
+          return d.get('archived',false) == false || (d.locked == false && d.ranksShared == false);
+        }
+        function availableType(id) {
+          let t = get(/databases/$(database)/documents/examTypes/$(id)).data;
+          return !deleting(t) && t.active == true;
+        }
+        function cleanup() { return recentAdmin() && deleting(exam()); }
+        allow create: if admin() && validTest(request.resource.data) && !deleting(request.resource.data)
+          && (!('typeId' in request.resource.data) || availableType(request.resource.data.typeId));
+        allow update: if admin() && !deleting(resource.data) && validTest(request.resource.data)
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['typeId','category'])
+          && (!deleting(request.resource.data) || (recentAdmin() && request.resource.data.archived == true));
+        allow delete: if recentAdmin() && deleting(resource.data);
+        match /parts/{part} {
+          allow read: if admin();
+          allow delete: if cleanup();
+        }
         match /marks/{uid} {
           allow read: if marksAccess() || ownResult(uid);
           allow create, update: if admin() && !('parts' in exam()) && exam().get('locked',false) == false && exam().get('archived',false) == false
             && request.resource.data.marks is number && request.resource.data.marks >= 0
             && request.resource.data.marks <= exam().get('maxMarks', exam().get('totalMarks',100));
-          allow delete: if admin();
+          allow delete: if cleanup();
         }
         match /parts/{part}/marks/{uid} {
           allow read: if marksAccess() || ownResult(uid);
+          allow delete: if cleanup();
           allow create, update: if markWrite(uid,part,request.resource.data);
         }
         match /history/{id} {
@@ -277,12 +307,15 @@ service cloud.firestore {
               && getAfter(/databases/$(database)/documents/batches/$(batchId)/tests/$(testId)/parts/$(h.partId)/marks/$(h.studentUid)).data.historyId == id;
           }
           allow read: if admin();
-          allow create: if marksAccess() && linked(request.resource.data);
+          allow delete: if cleanup();
+          allow create: if marksAccess() && !deleting(exam()) && linked(request.resource.data);
         }
         match /rankings/{id} {
+          allow list: if admin();
           allow get: if admin() || (learner() && id == 'published' && exam().locked == true
             && exam().get('ranksShared',!('parts' in exam())) == true);
-          allow write: if admin();
+          allow create, update: if admin() && !deleting(exam());
+          allow delete: if admin() && (!deleting(exam()) || recentAdmin());
         }
       }
     }

@@ -7,8 +7,10 @@ const root = 'projects/'+project+'/databases/(default)/documents';
 const base = 'http://'+host+'/v1/'+root;
 const enc = data => Buffer.from(JSON.stringify(data)).toString('base64url');
 function identity(uid) {
+  const stale = uid === "stale";
+  if (stale) uid = "admin";
   const now = Math.floor(Date.now()/1000);
-  return enc({alg:'none',typ:'JWT'})+'.'+enc({sub:uid,user_id:uid,iat:now,auth_time:now,
+  return enc({alg:'none',typ:'JWT'})+'.'+enc({sub:uid,user_id:uid,iat:now,auth_time:now-(stale?600:0),
     exp:now+3600,aud:project,iss:'https://securetoken.google.com/'+project,
     email:uid+'@example.invalid',email_verified:uid!=='unverified',
     firebase:{sign_in_provider:'password',identities:{}}})+'.';
@@ -246,6 +248,36 @@ await check('revoke video permission',put('admin','users/vstaff',{...instructor,
 await check('revoked video edit denied',editFilm('vstaff'),403);
 await check('admin video edit',editFilm('admin'));
 await check('admin video delete',request('admin','/'+movie,'DELETE'));
+const across=uid=>request(uid,':runQuery','POST',{structuredQuery:{from:[{collectionId:'tests',allDescendants:true}]}});
+await check('admin preview across years',across('admin'));
+await check('instructor cannot preview across years',across('editor'),403);
+await check('student cannot preview across years',across('alice'),403);
+const trash=test+'remove', typePath='examTypes/temp';
+const meta={name:'Quiz',active:true};
+const sample={name:'Test',typeId:'temp',locked:true};
+const frozen={...sample,locked:false,ranksShared:false,archived:true,deleting:true};
+const remove=(uid,path)=>request(uid,'/'+path,'DELETE');
+await check('create type',put('admin',typePath,meta));
+await check('create linked exam',put('admin',trash,sample));
+await check('no parent shortcut',remove('admin',typePath),403);
+await check('no stale lock',put('stale',trash,frozen),403);
+await check('no editor lock',put('editor',trash,frozen),403);
+await check('lock type',put('admin',typePath,{...meta,active:false,deleting:true}));
+await check('block new exam during cleanup',put('admin',trash+'2',sample),403);
+await check('cannot reactivate',put('admin',typePath,meta),403);
+await check('hide before cleanup',put('admin',trash,frozen));
+const bulk=Array.from({length:150},(_,i)=>root+'/'+trash+'/history/r'+i);
+await check('create history page',request('seed',':commit','POST',{writes:bulk.map(name=>({update:{name,fields:{}}}))}));
+await check('delete complete history page',request('admin',':commit','POST',{writes:bulk.map(path=>({delete:path}))}));
+await check('cannot republish',put('admin',trash,sample),403);
+await check('no late board',put('admin',trash+'/rankings/published',{rows:[]}),403);
+for(const suffix of ['/marks/a','/parts/se/marks/a','/parts/se','/history/a','/rankings/published','','TYPE']){
+ const path=suffix==='TYPE'?typePath:trash+suffix;
+ if(suffix && suffix!=='TYPE')await check('seed '+suffix,put('seed',path,{}));
+ for(const u of ['alice','editor','stale'])await check('deny deletion '+u+path,remove(u,path),403);
+ await check('recent admin cleanup '+path,remove('admin',path));
+}
+await check('deleted type rejected',put('admin',trash,sample),403);
 const mode='system/maintenance';
 await check('no initial maintenance document',read(null,mode),404);
 await check('visitor cannot switch on',put(null,mode,{enabled:true}),403);

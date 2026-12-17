@@ -1,3 +1,4 @@
+import { confirmRemoval } from './delete-exam.js';
 import { examCatalog } from '../../services/competition.js';
 import { legacyRows, saveLegacy, checkVersion, changeArchive } from '../../services/legacy-import.js';
 import { rosterByIndex } from '../../services/marks-csv.js';
@@ -120,7 +121,7 @@ export async function renderAdminTests(container) {
   function renderTests() {
     const el = document.getElementById('tests-list');
     if(archived && !tests.length){el.textContent='No archived tests.';return}
-    if(!catalog.labels.size){
+    if(!archived && !catalog.labels.size){
       if(isAdmin)renderMarkup(el,'<div class="card">No exam types yet. <a class="btn btn-secondary" href="#/admin/exam-types">Manage exam types</a></div>');
       else el.textContent='No tests available yet.';
       return;
@@ -149,12 +150,13 @@ export async function renderAdminTests(container) {
             ${t.locked ? '🔒 Hide' : '🔓 Publish'}
           </button>
           <button class="btn btn-ghost btn-sm view-marks-btn" data-id="${t.id}" data-name="${display(t.name)}">👁️ Marks</button>
+          ${isAdmin ? `<button class="btn btn-danger btn-sm erase-test" data-id="${display(t.id)}">${t.deleting?'Resume deletion':'Delete permanently'}</button>` : ''}
           <button class="btn btn-ghost btn-sm delete-test" data-id="${t.id}">${archived?"Restore as draft":"Archive"}</button>
         </div>
       </div>
     `).join(''));
 
-    if(archived)el.querySelectorAll('.test-actions > :not(.delete-test)').forEach(b=>b.remove());
+    if(archived)el.querySelectorAll('.test-actions > :not(.delete-test):not(.erase-test)').forEach(b=>b.remove());
     if (!isAdmin) {
       el.querySelectorAll('.toggle-lock,.delete-test,.view-marks-btn').forEach(b => b.remove());
       el.querySelectorAll('.download-template,.upload-marks').forEach(b => {
@@ -199,6 +201,12 @@ export async function renderAdminTests(container) {
           showUploadModal(btn.dataset.id, btn.dataset.name);
         }
       });
+    });
+
+    if (isAdmin) el.querySelectorAll('.erase-test').forEach(button=>{
+      const test = tests.find(t=>t.id===button.dataset.id);
+      if (test.deleting) button.parentElement.querySelector('.delete-test')?.remove();
+      button.onclick=()=>confirmRemoval(button,{batch,id:test.id,name:test.name},()=>loadTests());
     });
 
     // Toggle lock

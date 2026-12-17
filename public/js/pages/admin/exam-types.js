@@ -1,3 +1,5 @@
+import { confirmRemoval } from './delete-exam.js';
+import { display } from '../../services/results.js';
 import { renderMarkup } from '../../services/render.js';
 import { store } from '../../store.js';
 import { renderDashboardLayout, attachLayoutListeners } from '../../layout.js';
@@ -40,24 +42,31 @@ export async function renderAdminExamTypes(container) {
     }
     
     renderMarkup(el, types.map(t => `
-      <div class="card mb-4" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;">
+      <div class="card mb-4" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;overflow-wrap:anywhere;gap:1rem;">
         <div>
-          <h4 style="display:flex;align-items:center;gap:8px;">
-            ${t.name}
+          <h4 style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;">
+            ${display(t.name)}
             ${t.active ? '<span class="badge badge-success">Active</span>' : '<span class="badge badge-secondary">Inactive</span>'}
           </h4>
           <p style="font-size:var(--fs-xs);color:var(--neutral-500);margin-top:4px;">
-            Canonical: ${t.canonicalName}
+            Canonical: ${display(t.canonicalName)}
           </p>
         </div>
-        <div style="display:flex;gap:8px;">
-          <button class="btn btn-secondary btn-sm rename-type" data-id="${t.id}" data-name="${t.name}">Rename</button>
-          <button class="btn ${t.active ? 'btn-secondary' : 'btn-success'} btn-sm toggle-active" data-id="${t.id}" data-active="${t.active}">
+        <div style="display:flex;flex-wrap:wrap;gap:8px;">
+          ${store.get('role')==='admin'?`<button class="btn btn-danger btn-sm erase-type" data-id="${display(t.id)}">${t.deleting?'Resume deletion':'Delete permanently'}</button>`:''}
+          <button class="btn btn-secondary btn-sm rename-type" data-id="${display(t.id)}" data-name="${display(t.name)}">Rename</button>
+          <button class="btn ${t.active ? 'btn-secondary' : 'btn-success'} btn-sm toggle-active" data-id="${display(t.id)}" data-active="${t.active}">
             ${t.active ? 'Deactivate' : 'Activate'}
           </button>
         </div>
       </div>
     `).join(''));
+
+    el.querySelectorAll('.erase-type').forEach(button=>{
+      const type=types.find(t=>t.id===button.dataset.id);
+      if(type.deleting)button.parentElement.querySelectorAll('.rename-type,.toggle-active').forEach(b=>b.remove());
+      button.onclick=()=>confirmRemoval(button,{id:type.id,name:type.name},loadTypes);
+    });
 
     el.querySelectorAll('.rename-type').forEach(btn => {
       btn.addEventListener('click', () => showRenameModal(btn.dataset.id, btn.dataset.name));
@@ -95,7 +104,7 @@ export async function renderAdminExamTypes(container) {
             <button class="modal-close" id="close-rename">✕</button>
           </div>
           <div class="modal-body">
-            <input type="text" class="form-input" id="rename-input" value="${currentName}" />
+            <input type="text" class="form-input" id="rename-input" value="${display(currentName)}" />
           </div>
           <div class="modal-footer">
             <button class="btn btn-secondary" id="cancel-rename">Cancel</button>
