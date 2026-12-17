@@ -47,7 +47,7 @@ export async function renderTeacherHomework(container) {
     resultEl.innerHTML = '<p class="text-muted" style="font-size:var(--fs-sm);">Searching...</p>';
 
     const snap = await db.collection('users')
-      .where('registrationNo', '==', regNo).where('alYear', '==', batch).limit(1).get();
+      .where('role', '==', 'student').where('registrationNo', '==', regNo).where('alYear', '==', batch).limit(1).get();
     if (snap.empty) {
       resultEl.innerHTML = '<p style="color:var(--error-400);">Student not found</p>';
       return;

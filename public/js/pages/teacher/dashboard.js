@@ -23,7 +23,7 @@ export async function renderTeacherDashboard(container) {
       <h4 style="margin-bottom:1rem;">🔗 Quick Actions</h4>
       <div style="display:flex;gap:1rem;flex-wrap:wrap;">
         <a href="#/teacher/doubts" class="btn btn-primary">❓ View Doubts</a>
-        <a href="#/teacher/students" class="btn btn-secondary">👥 Student Approvals</a>
+        <a href="#/teacher/students" class="btn btn-secondary">👥 Pending Students</a>
         <a href="#/teacher/homework" class="btn btn-secondary">📚 Homework</a>
       </div>
     </div>

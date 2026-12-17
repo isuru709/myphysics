@@ -714,62 +714,62 @@
     color: var(--neutral-400);
     font-weight: var(--fw-medium);
 }
- / *   F l y e r   B a n n e r   * / 
- . f l y e r - b a n n e r - c o n t a i n e r   { 
-         p o s i t i o n :   r e l a t i v e ; 
-         w i d t h :   1 0 0 % ; 
-         h e i g h t :   2 5 0 p x ; 
-         b o r d e r - r a d i u s :   v a r ( - - r a d i u s - x l ) ; 
-         o v e r f l o w :   h i d d e n ; 
-         m a r g i n - b o t t o m :   v a r ( - - s p a c e - 8 ) ; 
-         b a c k g r o u n d :   v a r ( - - g l a s s - b g ) ; 
-         b o r d e r :   1 p x   s o l i d   v a r ( - - g l a s s - b o r d e r ) ; 
-         b o x - s h a d o w :   v a r ( - - s h a d o w - m d ) ; 
- } 
- 
- . f l y e r - s l i d e   { 
-         p o s i t i o n :   a b s o l u t e ; 
-         i n s e t :   0 ; 
-         o p a c i t y :   0 ; 
-         t r a n s i t i o n :   o p a c i t y   0 . 8 s   e a s e - i n - o u t ; 
-         d i s p l a y :   f l e x ; 
-         a l i g n - i t e m s :   f l e x - e n d ; 
-         b a c k g r o u n d - s i z e :   c o v e r ; 
-         b a c k g r o u n d - p o s i t i o n :   c e n t e r ; 
- } 
- 
- . f l y e r - s l i d e . a c t i v e   { 
-         o p a c i t y :   1 ; 
-         z - i n d e x :   1 ; 
- } 
- 
- . f l y e r - s l i d e - c o n t e n t   { 
-         w i d t h :   1 0 0 % ; 
-         p a d d i n g :   v a r ( - - s p a c e - 6 ) ; 
-         b a c k g r o u n d :   l i n e a r - g r a d i e n t ( t o   t o p ,   r g b a ( 1 0 ,   1 0 ,   2 0 ,   0 . 9 )   0 % ,   r g b a ( 1 0 ,   1 0 ,   2 0 ,   0 )   1 0 0 % ) ; 
-         c o l o r :   v a r ( - - w h i t e ) ; 
- } 
- 
- . f l y e r - s l i d e - t i t l e   { 
-         f o n t - s i z e :   v a r ( - - f s - x l ) ; 
-         f o n t - w e i g h t :   v a r ( - - f w - b o l d ) ; 
-         m a r g i n - b o t t o m :   v a r ( - - s p a c e - 2 ) ; 
- } 
- 
- . f l y e r - s l i d e - l i n k   { 
-         d i s p l a y :   i n l i n e - b l o c k ; 
-         p a d d i n g :   v a r ( - - s p a c e - 2 )   v a r ( - - s p a c e - 4 ) ; 
-         b a c k g r o u n d :   v a r ( - - a c c e n t - 5 0 0 ) ; 
-         c o l o r :   v a r ( - - w h i t e ) ; 
-         t e x t - d e c o r a t i o n :   n o n e ; 
-         b o r d e r - r a d i u s :   v a r ( - - r a d i u s - m d ) ; 
-         f o n t - s i z e :   v a r ( - - f s - s m ) ; 
-         f o n t - w e i g h t :   v a r ( - - f w - m e d i u m ) ; 
-         t r a n s i t i o n :   b a c k g r o u n d   v a r ( - - t r a n s i t i o n - f a s t ) ; 
- } 
- 
- . f l y e r - s l i d e - l i n k : h o v e r   { 
-         b a c k g r o u n d :   v a r ( - - a c c e n t - 4 0 0 ) ; 
- } 
-  
- 
+/* Flyer Banner */
+.flyer-banner-container {
+    position: relative;
+    width: 100%;
+    height: 250px;
+    border-radius: var(--radius-xl);
+    overflow: hidden;
+    margin-bottom: var(--space-8);
+    background: var(--glass-bg);
+    border: 1px solid var(--glass-border);
+    box-shadow: var(--shadow-md);
+}
+
+.flyer-slide {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    transition: opacity 0.8s ease-in-out;
+    display: flex;
+    align-items: flex-end;
+    background-size: cover;
+    background-position: center;
+}
+
+.flyer-slide.active {
+    opacity: 1;
+    z-index: 1;
+}
+
+.flyer-slide-content {
+    width: 100%;
+    padding: var(--space-6);
+    background: linear-gradient(to top, rgba(10, 10, 20, 0.9) 0%, rgba(10, 10, 20, 0) 100%);
+    color: var(--white);
+}
+
+.flyer-slide-title {
+    font-size: var(--fs-xl);
+    font-weight: var(--fw-bold);
+    margin-bottom: var(--space-2);
+}
+
+.flyer-slide-link {
+    display: inline-block;
+    padding: var(--space-2) var(--space-4);
+    background: var(--accent-500);
+    color: var(--white);
+    text-decoration: none;
+    border-radius: var(--radius-md);
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+    transition: background var(--transition-fast);
+}
+
+.flyer-slide-link:hover {
+    background: var(--accent-400);
+}
+
+

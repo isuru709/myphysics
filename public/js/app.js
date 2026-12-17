@@ -158,11 +158,23 @@ router.beforeEach = (path) => {
         return false;
     }
 
+    if (role === 'student' && path === '/batch-select') {
+        router.navigate('/student/dashboard');
+        return false;
+    }
+    if (role !== 'student' && path.startsWith('/student/')) {
+        router.navigate(role === 'admin' ? '/admin/dashboard' : '/teacher/dashboard');
+        return false;
+    }
+    if (path === '/pending') {
+        router.navigate(role === 'student' ? '/student/dashboard' : '/batch-select');
+        return false;
+    }
     // Role-based access
     if (path.startsWith('/admin')) {
         if (role === 'admin') {
             return true;
-        } else if ((role === 'instructor' || role === 'sub-teacher') && path === '/admin/tests' && store.get('userProfile')?.canEditMarks) {
+        } else if ((role === 'instructor' || role === 'sub-teacher') && ['/admin/tests', '/admin/exam-import'].includes(path) && store.get('userProfile')?.canEditMarks === true) {
             return true;
         } else {
             router.navigate((role === 'sub-teacher' || role === 'instructor') ? '/teacher/dashboard' : '/student/dashboard');
@@ -187,7 +199,7 @@ async function init() {
     if (urlMode && urlOobCode) {
         window.history.replaceState({}, document.title, window.location.pathname);
         if (urlMode === 'verifyEmail') {
-            window.location.hash = `#/verify-email?mode=${urlMode}&oobCode=${urlOobCode}`;
+            window.history.replaceState({}, document.title, `#/verify-email?mode=verifyEmail&oobCode=${encodeURIComponent(urlOobCode)}`);
         } else {
             // Preserve other actions like resetPassword and safely route to login for now
             window.location.hash = `#/login?mode=${urlMode}&oobCode=${urlOobCode}`;

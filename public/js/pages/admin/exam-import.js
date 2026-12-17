@@ -1,3 +1,4 @@
+import { canImport } from '../../services/results.js';
 import { headersFor, templateRows, downloadCsv, parseCsv, rosterByIndex } from '../../services/marks-csv.js';
 
 function escapeText(value) {
@@ -36,11 +37,14 @@ export async function renderExamImport(container, params) {
   try {
     const snap = await db.collection('batches').doc(batch).collection('tests').doc(testId).get();
     if (!snap.exists) throw new Error('Test not found');
-    testDoc = { id: snap.id, ...snap.data() };
+    testDoc = { ...snap.data(), id: snap.id };
     
+    if (!canImport(store.get('role'), store.get('userProfile')?.canEditMarks, testDoc)) {
+      throw new Error('Only assigned staff can edit hidden multipart exams.');
+    }
     // Load roster
     const usersSnap = await db.collection('users').where('role', '==', 'student').where('alYear', '==', batch).get();
-    roster = usersSnap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(s => s.status === 'approved');
+    roster = usersSnap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(s => s.status === 'approved' && !s.banned);
 
     renderImportUI();
   } catch(e) {
@@ -203,7 +207,7 @@ function downloadTemplate(isCsv) {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(data), 'Marks');
     XLSX.writeFile(wb, name + '.xlsx');
   } catch (error) {
-    showToast(escapeText(error.message), 'error');
+    showToast(error.message, 'error');
   }
 }
 
@@ -410,13 +414,18 @@ document.addEventListener('click', async (e) => {
       btn.disabled = true;
       btn.innerHTML = '<span class="spinner"></span> Saving...';
       
+      let savedCount = 0;
       try {
           const batch = store.get('selectedBatch');
           // Each chunk commits independently.
-          const batchSize = 200; // Each changed row writes marks and history.
-          let savedCount = 0;
+          // The instructor rule checks the target student and both linked writes.
+          const batchSize = store.get('role') === 'admin' ? 200 : 1;
+
           
           for (let i = 0; i < rows.length; i += batchSize) {
+              if (!btn.isConnected || preview !== currentPreviewData || batch !== store.get('selectedBatch')) {
+                throw new Error('The active exam, batch or page changed.');
+              }
               const chunk = rows.slice(i, i + batchSize);
               const writeBatch = db.batch();
               
@@ -439,7 +448,9 @@ document.addEventListener('click', async (e) => {
                   });
                   
                   if (hasChanges) {
-                      writeBatch.set(ref, { 
+                      const histRef = db.collection('batches').doc(batch).collection('tests').doc(testId).collection('history').doc();
+                      writeBatch.set(ref, {
+                         historyId: histRef.id,
                          studentId: d.student.registrationNo,
                          studentName: d.student.fullName,
                          fields: mergedFields,
@@ -447,7 +458,6 @@ document.addEventListener('click', async (e) => {
                       }, { merge: true });
                       
                       // Add history record
-                      const histRef = db.collection('batches').doc(batch).collection('tests').doc(testId).collection('history').doc();
                       writeBatch.set(histRef, {
                           timestamp: firebase.firestore.FieldValue.serverTimestamp(),
                           actorUid: store.get('user').uid,
@@ -470,7 +480,7 @@ document.addEventListener('click', async (e) => {
           currentPreviewData = null;
           await loadPartWorkspace(); // reload existing marks
       } catch (err) {
-          showToast('Import failed: ' + err.message, 'error');
+          showToast('Saved ' + savedCount + ' rows before the import stopped. Refresh before retrying. ' + err.message, 'error');
           btn.disabled = false;
           btn.textContent = 'Commit Import';
       } finally {
@@ -480,6 +490,8 @@ document.addEventListener('click', async (e) => {
 });
 
 function showEditModal(studentUid) {
+  const page = document.getElementById('part-workspace');
+  const editing = { batch: store.get('selectedBatch'), test: testDoc, part: currentPartId };
   const s = roster.find(x => x.uid === studentUid);
   if(!s) return;
   const partConfig = testDoc.parts[currentPartId];
@@ -538,6 +550,11 @@ function showEditModal(studentUid) {
   });
   
   document.getElementById('btn-save-correction').onclick = async () => {
+      if (!page.isConnected || testDoc !== editing.test || currentPartId !== editing.part ||
+          editing.batch !== store.get('selectedBatch') || saving) {
+        mc.remove();
+        return showToast('Reopen the correct exam before saving.', 'warning');
+      }
       const btn = document.getElementById('btn-save-correction');
       btn.disabled = true;
       btn.textContent = 'Saving...';
@@ -575,14 +592,15 @@ function showEditModal(studentUid) {
           const ref = db.collection('batches').doc(batch).collection('tests').doc(testDoc.id)
                       .collection('parts').doc(currentPartId).collection('marks').doc(studentUid);
           
+          const histRef = db.collection('batches').doc(batch).collection('tests').doc(testDoc.id).collection('history').doc();
           writeBatch.set(ref, {
+             historyId: histRef.id,
              studentId: s.registrationNo,
              studentName: s.fullName,
              fields: newFields,
              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
           }, { merge: true });
           
-          const histRef = db.collection('batches').doc(batch).collection('tests').doc(testDoc.id).collection('history').doc();
           writeBatch.set(histRef, {
               timestamp: firebase.firestore.FieldValue.serverTimestamp(),
               actorUid: store.get('user').uid,

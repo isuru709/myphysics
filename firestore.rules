@@ -1,179 +1,136 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Default deny all
-    match /{document=**} {
-      allow read, write: if false;
+    function self(uid) { return request.auth != null && request.auth.uid == uid; }
+    function profile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function active(p) { return p.status == 'approved' && p.get('banned', false) == false; }
+    function roleIn(p, roles) { return active(p) && p.role in roles; }
+    function admin() { return request.auth != null && roleIn(profile(), ['admin']); }
+    function teacher() { return request.auth != null && roleIn(profile(), ['instructor', 'sub-teacher']); }
+    function staff() { return request.auth != null && roleIn(profile(), ['admin','instructor','sub-teacher']); }
+    function student(p) { return roleIn(p, ['student']) && request.auth.token.email_verified == true; }
+    function approved() { return staff() || (request.auth != null && student(profile())); }
+    function editor(p) {
+      return active(p) && (p.role == 'admin' ||
+        (p.role in ['instructor','sub-teacher'] && p.get('canEditMarks',false) == true));
     }
+    function marksAccess() { return request.auth != null && editor(profile()); }
 
-    // Helper functions
-    function isSignedIn() {
-      return request.auth != null;
-    }
-    
-    function profile() {
-      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
-    }
-
-    function isNotBanned() {
-      return isSignedIn() && profile().get('banned', false) == false;
-    }
-
-    function isApproved() {
-      return isNotBanned() && profile().status == 'approved'
-        && (profile().role in ['admin', 'instructor', 'sub-teacher']
-            || (profile().role == 'student' && request.auth.token.email_verified == true));
-    }
-
-    function isSuperAdmin() {
-      return isApproved() && profile().role == 'admin';
-    }
-
-    function isInstructor() {
-      return isApproved() && profile().role in ['instructor', 'sub-teacher'];
-    }
-
-    match /users/{userId} {
-      allow get: if isSignedIn() && request.auth.uid == userId;
-      allow read: if isSuperAdmin() || isInstructor();
-      allow create: if isSuperAdmin() || (isSignedIn() && request.auth.uid == userId
-        && request.auth.token.email_verified == true
+    match /users/{uid} {
+      allow get: if self(uid);
+      allow read: if admin() || (teacher() && resource.data.role == 'student');
+      allow create: if (self(uid) && request.auth.token.email_verified == true
         && request.resource.data.email == request.auth.token.email
-        && request.resource.data.role == 'student'
-        && request.resource.data.status == 'pending'
-        && request.resource.data.keys().hasOnly(['role', 'status', 'email', 'fullName',
-          'alYear', 'stream', 'district', 'registrationNo', 'nic', 'school', 'hometown',
-          'guardianName', 'guardianRelation', 'guardianContact', 'profilePhotoUrl', 'createdAt']));
-      allow update: if isSignedIn() && request.auth.uid == userId
-        && isApproved() && resource.data.role == 'student'
+        && request.resource.data.role == 'student' && request.resource.data.status == 'pending'
+        && request.resource.data.alYear is string && request.resource.data.registrationNo is string
+        && request.resource.data.keys().hasOnly(['role','status','email','fullName','alYear','stream',
+          'district','registrationNo','nic','school','hometown','guardianName','guardianRelation',
+          'guardianContact','profilePhotoUrl','createdAt'])) || admin();
+      allow update: if self(uid) && student(resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'fullName', 'stream', 'district', 'school', 'hometown', 'guardianName',
-          'guardianRelation', 'guardianContact', 'profilePhotoUrl']);
-      allow update, delete: if isSuperAdmin();
+          'fullName','school','hometown','guardianName','guardianRelation','guardianContact']);
+      allow update, delete: if admin();
+    }
+    match /pendingRegistrations/{uid} {
+      allow get, delete: if self(uid) || admin();
+      allow create: if self(uid) && request.resource.data.email == request.auth.token.email
+        && !exists(/databases/$(database)/documents/users/$(uid))
+        && request.resource.data.keys().hasOnly(['email','fullName','alYear','stream','district',
+          'registrationNo','nic','school','hometown','guardianName','guardianRelation','guardianContact','createdAt']);
+      allow read, write: if admin();
+    }
+    match /examTypes/{id} {
+      allow read: if approved();
+      allow write: if admin();
+    }
+    match /examTypeReservations/{id} { allow read, write: if admin(); }
+    match /settings/{id} {
+      allow read: if approved();
+      allow write: if admin();
     }
 
-    // Pending Registrations
-    // ──────────────────────────────────
-    match /pendingRegistrations/{userId} {
-      allow read, write: if isSignedIn() && request.auth.uid == userId;
-      allow read, write: if isSuperAdmin();
-    }
-
-    // ──────────────────────────────────
-    // Exam Types (Stage 2)
-    // ──────────────────────────────────
-    match /examTypes/{typeId} {
-      allow read: if isSignedIn();
-      allow write: if isSuperAdmin();
-    }
-
-    // Exam Type Reservations (Stage 2)
-    match /examTypeReservations/{canonicalName} {
-      allow read: if isSignedIn();
-      allow write: if isSuperAdmin();
-    }
-
-    // ──────────────────────────────────
-    // Top-level Settings (Contact Board)
-    // ──────────────────────────────────
-    match /settings/{docId} {
-      allow read: if isSignedIn();
-      allow write: if isSuperAdmin();
-    }
-
-    // ──────────────────────────────────
-    // Batches and all subcollections
-    // ──────────────────────────────────
     match /batches/{batchId} {
-      // Public list+get for batch docs (needed for registration A/L year dropdown before sign-in)
-      // Batch docs only contain { createdAt } — no sensitive data
+      // Batch labels are needed before sign-in. Store no private data in batch documents.
       allow read: if true;
-      allow write: if isSuperAdmin();
-      
-      // ── Doubts ──
-      match /doubts/{doubtId} {
-        allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned() && 
-                    (isInstructor() || resource.data.studentUid == request.auth.uid));
-        allow create: if isSignedIn() && isApproved() && isNotBanned() && request.resource.data.studentUid == request.auth.uid;
-        allow update: if isSuperAdmin() || isInstructor();
-        allow delete: if isSuperAdmin();
-        
-        match /replies/{replyId} {
-          allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned() && 
-                      (isInstructor() || get(/databases/$(database)/documents/batches/$(batchId)/doubts/$(doubtId)).data.studentUid == request.auth.uid));
-          allow create, update: if isSuperAdmin() || isInstructor() || get(/databases/$(database)/documents/batches/$(batchId)/doubts/$(doubtId)).data.studentUid == request.auth.uid;
-          allow delete: if isSuperAdmin();
+      allow write: if admin();
+      function enrolled(p) { return student(p) && p.alYear == batchId; }
+      function learner() { return request.auth != null && enrolled(profile()); }
+      function member() { return staff() || learner(); }
+
+      match /doubts/{id} {
+        allow read: if staff() || (learner() && resource.data.studentUid == request.auth.uid);
+        allow create: if learner() && request.resource.data.studentUid == request.auth.uid
+          && request.resource.data.status == 'open' && request.resource.data.text is string
+          && request.resource.data.keys().hasOnly(['studentUid','studentName','text','imageUrl','status','createdAt']);
+        allow update: if staff();
+        allow delete: if admin();
+        match /replies/{reply} {
+          allow read: if staff() || (learner() &&
+            get(/databases/$(database)/documents/batches/$(batchId)/doubts/$(id)).data.studentUid == request.auth.uid);
+          allow create, update: if staff();
+          allow delete: if admin();
         }
       }
-      
-      // ── Homework ──
-      match /homework/{hwId} {
-        allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned());
-        allow write: if isSuperAdmin() || isInstructor();
-        
-        match /completions/{studentUid} {
-          allow read: if isSuperAdmin() || isInstructor() || (isSignedIn() && isApproved() && isNotBanned() && request.auth.uid == studentUid);
-          allow write: if isSuperAdmin() || isInstructor() || (isSignedIn() && isApproved() && isNotBanned() && request.auth.uid == studentUid);
+      match /homework/{id} {
+        allow read: if member();
+        allow write: if staff();
+        match /completions/{uid} {
+          allow read: if staff() || (learner() && self(uid));
+          allow write: if staff();
         }
       }
-
-      // ── Videos ──
-      match /videos/{videoId} {
-        allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned());
-        allow write: if isSuperAdmin();
+      match /materials/{id} {
+        allow read: if member();
+        allow write: if staff();
+      }
+      match /{kind}/{item} {
+        allow read: if kind in ['videos','articles','flyers','settings'] && member();
+        allow write: if kind in ['videos','articles','flyers','settings'] && admin();
       }
 
-      // ── Articles ──
-      match /articles/{articleId} {
-        allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned());
-        allow write: if isSuperAdmin();
-      }
-
-      // ── Course Materials ──
-      match /materials/{materialId} {
-        allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned());
-        allow write: if isSuperAdmin() || isInstructor();
-      }
-
-      // ── Flyers ──
-      match /flyers/{flyerId} {
-        allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned());
-        allow write: if isSuperAdmin();
-      }
-
-      // ── Settings (Reminders etc) ──
-      match /settings/{settingId} {
-        allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned());
-        allow write: if isSuperAdmin();
-      }
-
-      // ── Tests ──
       match /tests/{testId} {
-        allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned() && 
-                    (resource.data.locked == false || isInstructor()));
-        
-        allow write: if isSuperAdmin(); 
-        
-        // Legacy single marks array (Stage 1)
-        match /marks/{studentUid} {
-          allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned() &&
-                      ((studentUid == request.auth.uid && get(/databases/$(database)/documents/batches/$(batchId)/tests/$(testId)).data.locked == false) 
-                       || isInstructor()));
-          allow write: if isSuperAdmin() || (isInstructor() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.canEditMarks == true);
+        function exam() {
+          return get(/databases/$(database)/documents/batches/$(batchId)/tests/$(testId)).data;
         }
-
-        // New parts subcollections (Stage 2)
-        match /parts/{partId}/marks/{studentUid} {
-          allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned() &&
-                      ((studentUid == request.auth.uid && get(/databases/$(database)/documents/batches/$(batchId)/tests/$(testId)).data.locked == false) 
-                       || isInstructor()));
-          allow write: if isSuperAdmin() || (isInstructor() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.canEditMarks == true);
+        function ownResult(uid) { return self(uid) && learner() && exam().locked == true; }
+        function target(p) { return roleIn(p,['student']) && p.alYear == batchId; }
+        function validActor(h, uid, part) {
+          return h.actorUid == request.auth.uid && h.timestamp == request.time
+            && h.studentUid == uid && h.partId == part
+            && h.action in ['import','manual_correction'] && h.changes is map;
         }
-        
-        // Explicit revisions history (Stage 2)
-        match /history/{historyId} {
-          allow read: if isSuperAdmin();
-          allow write: if isSuperAdmin();
+        function draftWrite(uid,part,data) {
+          return teacher() && marksAccess() && exam().locked == false
+            && part in ['mcq','se','essay'] && part in exam().parts
+            && target(get(/databases/$(database)/documents/users/$(uid)).data)
+            && data.keys().hasOnly(['studentId','studentName','fields','updatedAt','historyId'])
+            && data.fields is map && data.fields.keys().hasOnly(exam().parts[part].fields.keys())
+            && data.updatedAt == request.time && data.historyId is string
+            && validActor(getAfter(/databases/$(database)/documents/batches/$(batchId)/tests/$(testId)/history/$(data.historyId)).data,uid,part);
+        }
+        allow read: if marksAccess() || (learner() && resource.data.locked == true);
+        allow write: if admin();
+        match /marks/{uid} {
+          allow read: if marksAccess() || ownResult(uid);
+          allow write: if admin();
+        }
+        match /parts/{part}/marks/{uid} {
+          allow read: if marksAccess() || ownResult(uid);
+          allow create, update: if admin() || draftWrite(uid,part,request.resource.data);
+          allow delete: if admin();
+        }
+        match /history/{id} {
+          function linked(h) {
+            return h.partId in ['mcq','se','essay'] && h.studentUid is string
+              && validActor(h,h.studentUid,h.partId)
+              && getAfter(/databases/$(database)/documents/batches/$(batchId)/tests/$(testId)/parts/$(h.partId)/marks/$(h.studentUid)).data.historyId == id;
+          }
+          allow read: if admin();
+          allow create: if admin() || (marksAccess() && exam().locked == false && linked(request.resource.data));
+        }
+        match /rankings/{id} {
+          allow get: if admin() || (learner() && id == 'published' && exam().locked == true);
+          allow write: if admin();
         }
       }
     }

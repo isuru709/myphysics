@@ -1,3 +1,4 @@
+import { canImport, rankingRows, display } from '../../services/results.js';
 // ================================================
 // Admin - Tests & Marks Management - Physics LMS
 // ================================================
@@ -12,7 +13,12 @@ let CATEGORIES = [];
 export async function renderAdminTests(container) {
   const batch = store.get('selectedBatch');
   
+  const isAdmin = store.get('role') === 'admin';
   CATEGORIES = await ExamService.getAllExamTypes();
+  const legacy = {main:'Main Tests', mock:'Mock Tests', unit_paper:'Unit Paper', full_paper:'Full Paper'};
+  for (const [id,name] of Object.entries(legacy)) {
+    if (!CATEGORIES.some(c => c.id === id)) CATEGORIES.push({id,name,active:false,legacy:true});
+  }
   let currentCategory = CATEGORIES.length > 0 ? CATEGORIES[0].id : '';
 
   container.innerHTML = renderDashboardLayout('Tests & Marks', `
@@ -24,7 +30,7 @@ export async function renderAdminTests(container) {
       <button class="btn btn-primary" id="create-test-btn">+ Create Test</button>
     </div>
     <div class="tabs mb-6" id="category-tabs" style="overflow-x: auto; white-space: nowrap;">
-      ${CATEGORIES.map((c, i) => `<button class="tab ${i === 0 ? 'active' : ''}" data-cat="${c.id}">${c.name} ${c.active ? '' : '(Inactive)'}</button>`).join('')}
+      ${CATEGORIES.map((c, i) => `<button class="tab ${i === 0 ? 'active' : ''}" data-cat="${c.id}">${display(c.name)} ${c.legacy ? '(Legacy)' : c.active ? '' : '(Inactive)'}</button>`).join('')}
     </div>
     <div id="tests-list">
       <div class="skeleton skeleton-card mb-4"></div>
@@ -32,6 +38,7 @@ export async function renderAdminTests(container) {
     <div id="test-modal-container"></div>
   `);
   attachLayoutListeners();
+  if (!isAdmin) document.getElementById('create-test-btn').remove();
 
   let tests = [];
   let students = [];
@@ -41,7 +48,7 @@ export async function renderAdminTests(container) {
     try {
       const snap = await db.collection('users')
         .where('role', '==', 'student').where('alYear', '==', batch).get();
-      students = snap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(s => s.status === 'approved');
+      students = snap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(s => s.status === 'approved' && !s.banned);
     } catch (err) {
       console.error('Load students error:', err);
     }
@@ -81,7 +88,7 @@ export async function renderAdminTests(container) {
       <div class="card mb-4" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem;">
         <div>
           <h4 style="display:flex;align-items:center;gap:8px;">
-            ${t.name}
+            ${display(t.name)}
             ${t.locked ? '<span class="badge badge-success">✅ Published</span>' : '<span class="badge badge-error">🔒 Hidden</span>'}
           </h4>
           <p style="font-size:var(--fs-xs);color:var(--neutral-500);margin-top:4px;">
@@ -89,17 +96,28 @@ export async function renderAdminTests(container) {
           </p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn btn-secondary btn-sm download-template" data-id="${t.id}" data-name="${t.name}">${t.parts ? 'Choose part & template' : '⬇️ Template (XLSX)'}</button>
-          <button class="btn btn-primary btn-sm upload-marks" data-id="${t.id}" data-name="${t.name}">⬆️ Upload Marks</button>
+          <button class="btn btn-secondary btn-sm download-template" data-id="${t.id}" data-name="${display(t.name)}">${t.parts ? 'Choose part & template' : '⬇️ Template (XLSX)'}</button>
+          <button class="btn btn-primary btn-sm upload-marks" data-id="${t.id}" data-name="${display(t.name)}">⬆️ Upload Marks</button>
+          ${isAdmin && !t.locked && !t.parts ? '<label><input type="checkbox" class="include-ranks"> Include leaderboard (alias, marks, district, stream)</label>' : ''}
           <button class="btn btn-sm ${t.locked ? 'btn-secondary' : 'btn-success'} toggle-lock" data-id="${t.id}" data-locked="${t.locked}">
             ${t.locked ? '🔒 Hide' : '🔓 Publish'}
           </button>
-          <button class="btn btn-ghost btn-sm view-marks-btn" data-id="${t.id}" data-name="${t.name}">👁️ Marks</button>
+          <button class="btn btn-ghost btn-sm view-marks-btn" data-id="${t.id}" data-name="${display(t.name)}">👁️ Marks</button>
           <button class="btn btn-ghost btn-sm delete-test" data-id="${t.id}">🗑️</button>
         </div>
       </div>
     `).join('');
 
+    if (!isAdmin) {
+      el.querySelectorAll('.toggle-lock,.delete-test,.view-marks-btn').forEach(b => b.remove());
+      el.querySelectorAll('.download-template,.upload-marks').forEach(b => {
+        const test = tests.find(t => t.id === b.dataset.id);
+        if (!canImport(store.get('role'),store.get('userProfile')?.canEditMarks,test)) {
+          b.disabled = true;
+          b.title = 'Only hidden multipart exams are editable by instructors.';
+        }
+      });
+    }
     // Download template
     el.querySelectorAll('.download-template').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -129,9 +147,28 @@ export async function renderAdminTests(container) {
     el.querySelectorAll('.toggle-lock').forEach(btn => {
       btn.addEventListener('click', async () => {
         const locked = btn.dataset.locked === 'true';
-        await db.collection('batches').doc(batch).collection('tests').doc(btn.dataset.id).update({ locked: !locked });
-        showToast(locked ? 'Results hidden from students' : 'Results published — visible to students!', 'success');
-        loadTests();
+        const test = tests.find(t => t.id === btn.dataset.id);
+        if (!isAdmin || !test) return;
+        btn.disabled = true;
+        try {
+          const ref = db.collection('batches').doc(batch).collection('tests').doc(test.id);
+          const board = ref.collection('rankings').doc('published');
+          const tx = db.batch();
+          if (!locked && !test.parts && btn.parentElement.querySelector('.include-ranks')?.checked) {
+            const users = await db.collection('users').where('role','==','student').where('alYear','==',batch).get({source:'server'});
+            const marks = await ref.collection('marks').get({source:'server'});
+            const rows = await rankingRows(batch, users.docs.map(d => ({...d.data(),uid:d.id})), marks.docs);
+            tx.set(board, { rows });
+          } else {
+            tx.delete(board);
+          }
+          tx.update(ref, { locked: !locked });
+          await tx.commit();
+          showToast(locked ? 'Results hidden' : 'Results published', 'success');
+          await loadTests();
+        } catch {
+          showToast('Could not update publication. Refresh and try again.', 'error');
+        } finally { btn.disabled = false; }
       });
     });
 
@@ -178,7 +215,7 @@ export async function renderAdminTests(container) {
       <div class="modal-overlay" id="upload-overlay">
         <div class="modal modal-lg">
           <div class="modal-header">
-            <h3>Upload Marks — ${testName}</h3>
+            <h3>Upload Marks — ${display(testName)}</h3>
             <button class="modal-close" id="close-upload">✕</button>
           </div>
           <div class="modal-body">
@@ -268,8 +305,8 @@ export async function renderAdminTests(container) {
             <tbody>
               ${parsedData.map(d => `
                 <tr style="${d.valid ? '' : 'background:var(--error-bg);'}">
-                  <td style="font-family:monospace;">${d.studentId}</td>
-                  <td>${d.studentName || '<span style="color:var(--error-400);">Unknown ID</span>'}</td>
+                  <td style="font-family:monospace;">${display(d.studentId)}</td>
+                  <td>${display(d.studentName) || '<span style="color:var(--error-400);">Unknown ID</span>'}</td>
                   <td>${d.marks !== null ? d.marks : '<span style="color:var(--error-400);">Invalid</span>'}</td>
                   <td>${d.valid ? '<span class="badge badge-success">✓</span>' : '<span class="badge badge-error">✕</span>'}</td>
                 </tr>
@@ -297,6 +334,12 @@ export async function renderAdminTests(container) {
       const progressFill = document.getElementById('progress-fill');
 
       try {
+        // Hide results and remove stale rankings before any chunk is written.
+        const exam = db.collection('batches').doc(batch).collection('tests').doc(testId);
+        const hide = db.batch();
+        hide.update(exam, {locked:false});
+        hide.delete(exam.collection('rankings').doc('published'));
+        await hide.commit();
         // Batch write marks
         const batchSize = 500;
         let saved = 0;
@@ -333,7 +376,7 @@ export async function renderAdminTests(container) {
       <div class="modal-overlay" id="view-marks-overlay">
         <div class="modal modal-lg">
           <div class="modal-header">
-            <h3>Marks — ${testName}</h3>
+            <h3>Marks — ${display(testName)}</h3>
             <button class="modal-close" id="close-view-marks">✕</button>
           </div>
           <div class="modal-body">
@@ -362,15 +405,15 @@ export async function renderAdminTests(container) {
       : marks.map((m, i) => `
         <tr>
           <td>${i + 1}</td>
-          <td style="font-family:monospace;color:var(--cyan-400);">${m.studentId}</td>
-          <td>${m.studentName || '—'}</td>
+          <td style="font-family:monospace;color:var(--cyan-400);">${display(m.studentId)}</td>
+          <td>${display(m.studentName || '—')}</td>
           <td style="font-weight:600;color:var(--white);">${m.marks}</td>
         </tr>
       `).join('');
   }
 
   // Create test modal
-  document.getElementById('create-test-btn').addEventListener('click', () => {
+  document.getElementById('create-test-btn')?.addEventListener('click', () => {
     const mc = document.getElementById('test-modal-container');
     const activeCategories = CATEGORIES.filter(c => c.active);
     
@@ -385,7 +428,7 @@ export async function renderAdminTests(container) {
             <div class="form-group mb-4">
               <label class="form-label">Exam Type</label>
               <select class="form-select" id="new-test-category">
-                ${activeCategories.map(c => `<option value="${c.id}" ${c.id === currentCategory ? 'selected' : ''}>${c.name}</option>`).join('')}
+                ${activeCategories.map(c => `<option value="${c.id}" ${c.id === currentCategory ? 'selected' : ''}>${display(c.name)}</option>`).join('')}
               </select>
             </div>
             <div class="form-group mb-4">

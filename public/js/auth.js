@@ -30,6 +30,46 @@ export async function sendPasswordReset(email) {
     }
 }
 
+let unsubscribe;
+function stopWatching() {
+    unsubscribe?.();
+    unsubscribe = undefined;
+}
+
+function watchAccess(user, profile) {
+    stopWatching();
+    const current = () => auth.currentUser?.uid === user.uid && store.get('user')?.uid === user.uid;
+    const end = () => {
+        if (!current()) return;
+        stopWatching();
+        store.reset();
+        document.getElementById('app')?.replaceChildren();
+        auth.signOut().catch(() => {}).finally(() => router.navigate('/login'));
+    };
+    unsubscribe = db.collection('users').doc(user.uid).onSnapshot({includeMetadataChanges:true}, snap => {
+        if (!current() || snap.metadata.fromCache || snap.metadata.hasPendingWrites) return;
+        if (!snap.exists) return end();
+        const next = snap.data();
+        try { sessionRole(next, user.emailVerified); } catch { return end(); }
+        if (['role','status','alYear','canEditMarks'].some(k => next[k] !== profile[k])) {
+            stopWatching();
+            document.getElementById('app')?.replaceChildren();
+            history.replaceState({}, '', location.pathname + '#/login');
+            location.reload();
+        }
+    }, end);
+}
+
+export async function finishVerification(user) {
+    await user.reload();
+    if (!user.emailVerified || auth.currentUser?.uid !== user.uid) return false;
+    await user.getIdToken(true);
+    const profile = await startSession(user);
+    router.navigate(profile.role === 'pending' ? '/pending' :
+        profile.role === 'student' ? '/student/dashboard' : '/batch-select');
+    return true;
+}
+
 // Resolve the same UID-bound profile for sign-in and page restoration.
 async function startSession(user) {
     let profile = await getUserProfile(user.uid);
@@ -41,7 +81,7 @@ async function startSession(user) {
             profile = await promotePendingRegistration(user);
             role = 'pending';
         } else {
-            profile = { ...pending.data(), uid: user.uid };
+            profile = { email: user.email, fullName: pending.data().fullName, uid: user.uid };
             role = 'unverified';
         }
     } else {
@@ -53,6 +93,7 @@ async function startSession(user) {
     store.set('role', role);
     store.set('selectedBatch', role === 'student' ? profile.alYear :
         ['admin', 'instructor', 'sub-teacher'].includes(role) ? localStorage.getItem('selectedBatch') : null);
+    if (profile.role) watchAccess(user, profile);
     return { ...profile, role };
 }
 
@@ -157,6 +198,7 @@ export async function cancelRegistration() {
     const user = auth.currentUser;
     if (!user) throw new Error('No user signed in.');
 
+    if (await getUserProfile(user.uid)) throw new Error('This registration has already been processed.');
     // Delete pending registration doc
     try {
         await db.collection('pendingRegistrations').doc(user.uid).delete();
@@ -239,6 +281,7 @@ export async function changePassword(currentPassword, newPassword) {
 
 // Logout
 export async function logout() {
+    stopWatching();
     await auth.signOut();
     store.reset();
     router.navigate('/login');
@@ -249,8 +292,19 @@ export function initAuthListener() {
     return new Promise(resolve => {
         let initial = true;
         auth.onAuthStateChanged(async user => {
+            if (!initial) {
+                const old = store.get('user');
+                if (!user || (old && old.uid !== user.uid)) {
+                    stopWatching();
+                    store.reset();
+                    if (old) {
+                        document.getElementById('app')?.replaceChildren();
+                        router.navigate('/login');
+                    }
+                }
+                return;
+            }
             if (!user) store.reset();
-            if (!initial) return;
             initial = false;
             try {
                 if (user) await startSession(user);

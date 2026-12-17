@@ -15,6 +15,10 @@ class Router {
     }
 
     navigate(path) {
+        if (window.location.hash === '#' + path) {
+            if (Object.hasOwn(this.routes, path.split('?')[0])) this.resolve();
+            return;
+        }
         window.location.hash = '#' + path;
     }
 

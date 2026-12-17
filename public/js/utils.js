@@ -16,9 +16,10 @@ export function showToast(message, type = 'info', duration = 4000) {
     toast.className = `toast toast-${type}`;
     toast.innerHTML = `
     <span class="toast-icon">${icons[type] || 'ℹ'}</span>
-    <span>${message}</span>
+    <span class="toast-message"></span>
     <button class="toast-close" onclick="this.parentElement.remove()">✕</button>
   `;
+    toast.querySelector('.toast-message').textContent = String(message);
     toastContainer.appendChild(toast);
     setTimeout(() => {
         toast.style.animation = 'slideOutRight 0.3s ease forwards';

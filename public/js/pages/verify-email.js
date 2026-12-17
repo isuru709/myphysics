@@ -4,7 +4,7 @@
 import { auth } from '../firebase-config.js';
 import { store } from '../store.js';
 import { router } from '../router.js';
-import { logout, sendVerificationEmail, promotePendingRegistration, cancelRegistration } from '../auth.js';
+import { logout, sendVerificationEmail, finishVerification, cancelRegistration } from '../auth.js';
 import { showToast, confirmDialog } from '../utils.js';
 
 export function renderVerifyEmailPage(container, params = {}) {
@@ -25,17 +25,8 @@ export function renderVerifyEmailPage(container, params = {}) {
         
         auth.applyActionCode(params.oobCode)
             .then(async () => {
-                showToast('Email successfully verified!', 'success');
                 if (user) {
-                    await user.reload();
-                    try {
-                        const profile = await promotePendingRegistration(user);
-                        store.set('userProfile', profile);
-                        store.set('role', 'pending');
-                    } catch (e) {
-                        store.set('role', 'pending');
-                    }
-                    router.navigate('/pending');
+                    if (!await finishVerification(user)) throw new Error('Sign in with the verified account.');
                 } else {
                     container.innerHTML = `
                       <div class="pending-screen">
@@ -54,7 +45,7 @@ export function renderVerifyEmailPage(container, params = {}) {
             .catch((error) => {
                 const message = (error.code === 'auth/invalid-action-code' || error.code === 'auth/expired-action-code') 
                     ? 'The verification link is invalid, expired, or has already been used.'
-                    : error.message;
+                    : 'Could not load the verified account. Sign in again to retry.';
                 
                 container.innerHTML = `
                   <div class="pending-screen">
@@ -140,24 +131,8 @@ export function renderVerifyEmailPage(container, params = {}) {
         btn.innerHTML = '<span class="spinner"></span> Checking...';
 
         try {
-            // Reload the user to get fresh emailVerified status
-            await user.reload();
-
-            if (user.emailVerified) {
-                // Promote pending registration to real profile
-                try {
-                    const profile = await promotePendingRegistration(user);
-                    store.set('userProfile', profile);
-                    store.set('role', 'pending');
-                    showToast('Email verified! Your registration is now pending admin approval.', 'success');
-                    router.navigate('/pending');
-                } catch (promoteErr) {
-                    // Profile may already exist (e.g. already promoted)
-                    console.warn('Promotion error (may already be promoted):', promoteErr.message);
-                    store.set('role', 'pending');
-                    showToast('Email verified!', 'success');
-                    router.navigate('/pending');
-                }
+            if (await finishVerification(user)) {
+                showToast('Email verified and account loaded.', 'success');
             } else {
                 showToast('Email not yet verified. Please check your inbox and click the link.', 'warning');
                 btn.disabled = false;

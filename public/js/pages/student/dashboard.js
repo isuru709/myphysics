@@ -1,3 +1,4 @@
+import { published, myResult, display } from '../../services/results.js';
 // ================================================
 // Student Dashboard - Physics LMS
 // ================================================
@@ -14,8 +15,8 @@ export async function renderStudentDashboard(container) {
   container.innerHTML = renderDashboardLayout('Dashboard', `
     <div class="page-header">
       <div>
-        <h1>🏠 Welcome, ${profile?.fullName?.split(' ').pop() || 'Student'}</h1>
-        <p class="page-header-subtitle">A/L ${batch} · ${profile?.stream || ''} · ${profile?.district || ''}</p>
+        <h1>🏠 Welcome, ${display(profile?.fullName?.split(' ').pop() || 'Student')}</h1>
+        <p class="page-header-subtitle">A/L ${batch} · ${display(profile?.stream)} · ${display(profile?.district)}</p>
       </div>
     </div>
     <div id="student-flyers"></div>
@@ -87,17 +88,17 @@ export async function renderStudentDashboard(container) {
       }
     }
 
-    // Stats — fetch all tests, filter client-side
-    const testsSnap = await db.collection('batches').doc(batch).collection('tests').get();
-    const allTests = testsSnap.docs.map(d => ({ id: d.id, ref: d.ref, ...d.data() }));
-    const lockedTests = allTests.filter(t => t.locked === true);
-
-    let testCount = 0;
-    for (const test of lockedTests) {
-      const markDoc = await test.ref.collection('marks').doc(profile.uid).get();
-      if (markDoc.exists) testCount++;
+    const exams = await published(db.collection('batches').doc(batch)).get();
+    const recentMarks = [];
+    const ordered = [...exams.docs].sort((a,b) => (b.data().createdAt?.toMillis?.() || 0) - (a.data().createdAt?.toMillis?.() || 0));
+    for (const doc of ordered) {
+      const test = {...doc.data(), ref:doc.ref};
+      const result = await myResult(test, profile.uid);
+      if (result.score !== null || result.detail) {
+        recentMarks.push({testName:display(test.name), marks:result.score ?? 'See My Marks'});
+      }
     }
-    document.getElementById('s-tests').textContent = testCount;
+    document.getElementById('s-tests').textContent = recentMarks.length;
 
     const hwSnap = await db.collection('batches').doc(batch).collection('homework').get();
     document.getElementById('s-hw').textContent = hwSnap.size;
@@ -111,18 +112,9 @@ export async function renderStudentDashboard(container) {
 
     // Recent marks — only from locked tests with valid names
     const recentMarksEl = document.getElementById('s-recent-marks');
-    let recentMarks = [];
-    for (const test of lockedTests) {
-      if (!test.name) continue; // skip tests without names
-      const markDoc = await test.ref.collection('marks').doc(profile.uid).get();
-      if (markDoc.exists) {
-        recentMarks.push({ testName: test.name, marks: markDoc.data().marks });
-      }
-    }
-    recentMarks = recentMarks.slice(0, 5);
     recentMarksEl.innerHTML = recentMarks.length === 0
       ? '<p class="text-muted" style="font-size:var(--fs-sm);">No marks yet</p>'
-      : recentMarks.map(m => `
+      : recentMarks.slice(0,5).map(m => `
         <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--glass-border);">
           <span style="font-size:var(--fs-sm);">${m.testName}</span>
           <span style="font-weight:600;color:var(--accent-400);">${m.marks}</span>

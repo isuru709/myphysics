@@ -1,3 +1,4 @@
+import { published, myResult, display } from '../../services/results.js';
 // ================================================
 // Student Marks - Physics LMS
 // ================================================
@@ -6,6 +7,7 @@ import { store } from '../../store.js';
 import { renderDashboardLayout, attachLayoutListeners } from '../../layout.js';
 
 const CATEGORIES = [
+  { id: 'all', label: 'All results', icon: '📝' },
   { id: 'main', label: 'Main Tests', icon: '📄' },
   { id: 'mock', label: 'Mock Tests', icon: '📋' },
   { id: 'unit_paper', label: 'Unit Paper', icon: '📑' },
@@ -28,24 +30,27 @@ export async function renderStudentMarks(container) {
   `);
   attachLayoutListeners();
 
-  let currentCategory = 'main';
+  let currentCategory = 'all';
+  let version = 0;
 
   async function loadMarks() {
     const el = document.getElementById('marks-content');
     el.innerHTML = '<div class="skeleton skeleton-card" style="height:200px;"></div>';
 
     try {
-      // Fetch all tests, filter client-side to avoid composite index
-      const allSnap = await db.collection('batches').doc(batch).collection('tests').get();
+      const request = ++version;
+      const category = currentCategory;
+      const allSnap = await published(db.collection('batches').doc(batch)).get();
       const unlocked = allSnap.docs
-        .map(d => ({ id: d.id, ref: d.ref, ...d.data() }))
-        .filter(t => t.category === currentCategory && t.locked === true)
+        .map(d => ({ ...d.data(), id: d.id, ref: d.ref }))
+        .filter(t => category === 'all' || (t.category || t.typeId) === category)
         .sort((a, b) => {
           const ta = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
           const tb = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
           return tb - ta;
         });
 
+      if (request !== version) return;
       if (unlocked.length === 0) {
         el.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📝</div><div class="empty-state-title">No results available</div><div class="empty-state-text">Results will appear here once your teacher releases them</div></div>';
         return;
@@ -53,13 +58,10 @@ export async function renderStudentMarks(container) {
 
       let rows = [];
       for (const test of unlocked) {
-        const markDoc = await db.collection('batches').doc(batch).collection('tests').doc(test.id).collection('marks').doc(profile.uid).get();
-        rows.push({
-          name: test.name,
-          marks: markDoc.exists ? markDoc.data().marks : null,
-        });
+        const result = await myResult(test, profile.uid);
+        rows.push({name:display(test.name),marks:result.score,detail:display(result.detail)});
       }
-
+      if (request !== version) return;
       el.innerHTML = `
       <div class="table-container">
         <table class="data-table">
@@ -70,14 +72,14 @@ export async function renderStudentMarks(container) {
                 <td>${i + 1}</td>
                 <td>${r.name}</td>
                 <td style="font-weight:700;color:${r.marks !== null ? 'var(--accent-400)' : 'var(--neutral-500)'};">
-                  ${r.marks !== null ? r.marks : '—'}
+                  ${r.marks !== null ? r.marks : (r.detail || '—')}
                 </td>
               </tr>
             `).join('')}
           </tbody>
         </table>
       </div>
-      ${rows.some(r => r.marks !== null) ? `
+      ${category !== 'all' && rows.some(r => r.marks !== null) ? `
         <div class="card mt-4" style="display:flex;gap:2rem;justify-content:center;">
           <div style="text-align:center;">
             <div style="font-size:var(--fs-xs);color:var(--neutral-500);">Average</div>

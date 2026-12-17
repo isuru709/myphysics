@@ -1,6 +1,7 @@
 // ================================================
 // Layout Components - Physics LMS
 // ================================================
+import { display } from './services/results.js';
 import { store } from './store.js';
 import { db } from './firebase-config.js';
 import { router } from './router.js';
@@ -53,7 +54,7 @@ const teacherMenu = [
     },
     {
         section: 'Students', items: [
-            { icon: '👥', label: 'Student Approvals', path: '/teacher/students' },
+            { icon: '👥', label: 'Pending Students', path: '/teacher/students' },
             { icon: '📚', label: 'Homework', path: '/teacher/homework' },
             { icon: '📁', label: 'Course Materials', path: '/teacher/materials' },
         ]
@@ -98,7 +99,7 @@ export function getMenuForRole(role) {
     if (role === 'admin') return adminMenu;
     if (role === 'sub-teacher' || role === 'instructor') {
         const canEditMarks = store.get('userProfile')?.canEditMarks;
-        if (canEditMarks) {
+        if (canEditMarks === true) {
             return [
                 teacherMenu[0],
                 teacherMenu[1],
@@ -147,11 +148,11 @@ export function renderSidebar() {
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;padding:0 4px;">
           <div class="user-avatar" style="width:32px;height:32px;font-size:0.7rem;">
             ${store.get('userProfile')?.profilePhotoUrl
-            ? `<img src="${store.get('userProfile').profilePhotoUrl}" alt="">`
-            : getInitials(store.get('userProfile')?.fullName)}
+            ? `<img src="${display(store.get('userProfile').profilePhotoUrl)}" alt="">`
+            : display(getInitials(store.get('userProfile')?.fullName))}
           </div>
           <div class="nav-text" style="overflow:hidden;">
-            <div style="font-size:0.8rem;font-weight:600;color:var(--white);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${store.get('userProfile')?.fullName || ''}</div>
+            <div style="font-size:0.8rem;font-weight:600;color:var(--white);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${display(store.get('userProfile')?.fullName)}</div>
             <div style="font-size:0.65rem;color:var(--neutral-500);">${roleLabel}</div>
           </div>
         </div>
