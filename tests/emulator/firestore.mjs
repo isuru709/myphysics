@@ -165,6 +165,54 @@ await check('staff cannot change assignments',put('teacher','users/teacher',{rol
 await check('create doubt',put('alice',batch+'/doubts/physics',{studentUid:'alice',studentName:'Edited',text:'Is x < y?',status:'open',imageUrl:''}));
 await check('wrong author',put('teacher',batch+'/doubts/physics/replies/test',{authorUid:'admin',authorRole:'admin',text:'hello',imageUrl:''}),403);
 await check('reply',put('teacher',batch+'/doubts/physics/replies/test',{authorUid:'teacher',authorRole:'instructor',text:'hello',imageUrl:''}));
+function stamped(actor,path,data,fields=['createdAt','updatedAt']) {
+  return request(actor,':commit','POST',{writes:[{
+    update:{name:root+'/'+path,fields:map(data)},
+    updateTransforms:fields.map(fieldPath=>({fieldPath,setToServerValue:'REQUEST_TIME'}))
+  }]});
+}
+const handout=batch+'/materials/lesson1', task=batch+'/homework/lesson1';
+const notes={name:'Waves',month:'January',description:'Notes',url:'https://example.org/file?a=1&b=2',createdBy:'teacher'};
+const assignment={title:'Motion',description:'Solve the questions',dueDate:'2026-12-20',url:'',createdBy:'admin'};
+await check('assigned teacher posts notes',stamped('teacher',handout,notes));
+await check('admin posts homework',stamped('admin',task,assignment));
+await check('instructor posts homework',stamped('teacher',task+'t',{...assignment,createdBy:'teacher'}));
+await check('read own batch notes',read('alice',handout));
+await check('other batch cannot read',read('other',task),403);
+await check('student post denied',stamped('alice',task+'s',{...assignment,createdBy:'alice'}),403);
+await check('teacher wrong year',stamped('teacher','batches/2028/materials/other',notes),403);
+await check('author spoof',stamped('teacher',handout+'bad',{...notes,createdBy:'admin'}),403);
+await check('bad date',stamped('admin',task+'bad',{...assignment,dueDate:'2026-17-09'}),403);
+for(const [i,url] of ['http://example.org','javascript:alert(1)','https://u:p@example.org'].entries())
+  await check('reject link '+i,stamped('teacher',handout+i,{...notes,url}),403);
+const target=task+'/completions/alice';
+const review={completed:true,rating:5,feedback:'Good work'};
+const mark=(actor,post,record)=>stamped(actor,post,record,['updatedAt']);
+await check('teacher gives feedback',mark('teacher',target,review));
+await check('private feedback',read('alice',target));
+await check('peer cannot read',read('bob',target),403);
+await check('student cannot mark',mark('alice',target,review),403);
+await check('bad rating',mark('admin',target,{...review,rating:6}),403);
+await check('pending has no rating',mark('teacher',target,{...review,completed:false}),403);
+await check('wrong batch student',mark('teacher',task+'/completions/other',review),403);
+await check('cannot mark missing assignment',mark('admin',task+'missing/completions/alice',review),403);
+await check('old homework can be edited by admin',stamped('admin',batch+'/homework/h',assignment));
+await check('admin reads archive',read('admin',batch+'/homeworkArchive/lesson1'),404);
+await check('student cannot read archive',read('alice',batch+'/homeworkArchive/lesson1'),403);
+await check('teacher cannot archive',request('teacher','/'+task,'DELETE'),403);
+const move=async(from,to)=>{
+ const original=JSON.parse((await read('admin',from)).text);
+ return request('admin',':commit','POST',{writes:[{update:{name:root+'/'+to,fields:original.fields}},{delete:root+'/'+from}]});
+};
+await check('admin archives',move(task,batch+'/homeworkArchive/lesson1'));
+await check('private archived feedback',read('alice',target),403);
+await check('restore original',move(batch+'/homeworkArchive/lesson1',task));
+await check('restored feedback',read('alice',target));
+const original=JSON.parse((await read('admin',handout)).text);
+const change=actor=>request(actor,':commit','POST',{writes:[{update:{name:root+'/'+handout,fields:{...original.fields,name:value('Edited')}},updateTransforms:[{fieldPath:'updatedAt',setToServerValue:'REQUEST_TIME'}]}]});
+await check('other assigned teacher cannot edit',change('editor'),403);
+await check('author edit',change('teacher'));
+await check('admin edit',change('admin'));
 await check('revoke staff',put('admin','users/editor',{role:'instructor',status:'approved',assignedBatches:[],canEditMarks:true}));
 await check('revoked editor',pair('editor',draft,'alice','revoked'),403);
 await check('legacy test',put('admin',test+'legacy',{locked:false,maxMarks:75}));

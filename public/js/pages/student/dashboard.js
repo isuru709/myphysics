@@ -1,3 +1,4 @@
+import { deadlines, dueLabel } from '../../services/learning.js';
 import { hasScoring } from '../../services/scoring.js';
 import { renderMarkup } from '../../services/render.js';
 import { secureURL } from '../../services/access.js';
@@ -8,7 +9,6 @@ import { published, myResult, display } from '../../services/results.js';
 import { db } from '../../firebase-config.js';
 import { store } from '../../store.js';
 import { renderDashboardLayout, attachLayoutListeners } from '../../layout.js';
-import { formatDate } from '../../utils.js';
 
 export async function renderStudentDashboard(container) {
   const profile = store.get('userProfile');
@@ -36,11 +36,13 @@ export async function renderStudentDashboard(container) {
         <div id="s-recent-marks"><p class="text-muted" style="font-size:var(--fs-sm);">Loading...</p></div>
       </div>
       <div class="card">
-        <h4 style="margin-bottom:1rem;">📚 Upcoming Homework</h4>
+        <h4 style="margin-bottom:1rem;">📚 Upcoming deadlines</h4>
         <div id="s-recent-hw"><p class="text-muted" style="font-size:var(--fs-sm);">Loading...</p></div>
       </div>
     </div>
     <div style="margin-top:2rem;display:flex;gap:1rem;flex-wrap:wrap;">
+      <a href="#/student/homework" class="btn btn-secondary">📚 Homework</a>
+      <a href="#/student/materials" class="btn btn-secondary">📁 Materials</a>
       <a href="#/student/leaderboard" class="btn btn-primary">🏆 Leaderboard</a>
       <a href="#/student/videos" class="btn btn-secondary">🎬 Videos</a>
       <a href="#/student/doubts" class="btn btn-secondary">❓ Ask a Doubt</a>
@@ -55,7 +57,7 @@ export async function renderStudentDashboard(container) {
       renderMarkup(document.getElementById('student-reminder'), `
         <div class="reminder-banner">
           <span class="reminder-banner-icon">📢</span>
-          <span class="reminder-banner-text">${reminderDoc.data().text}</span>
+          <span class="reminder-banner-text">${display(reminderDoc.data().text)}</span>
         </div>`);
     }
 
@@ -125,13 +127,13 @@ export async function renderStudentDashboard(container) {
 
     // Recent homework
     const recentHwEl = document.getElementById('s-recent-hw');
-    const hw = hwSnap.docs.slice(0, 5).map(d => ({ id: d.id, ...d.data() }));
+    const hw = deadlines(hwSnap.docs.map(d=>d.data())).slice(0,5);
     renderMarkup(recentHwEl, hw.length === 0
-      ? '<p class="text-muted" style="font-size:var(--fs-sm);">No homework assigned</p>'
+      ? '<p class="text-muted" style="font-size:var(--fs-sm);">No upcoming deadlines</p>'
       : hw.map(h => `
         <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--glass-border);">
           <span style="font-size:var(--fs-sm);">${display(h.title)}</span>
-          <span style="font-size:var(--fs-xs);color:var(--neutral-500);">Due: ${formatDate(h.dueDate)}</span>
+          <span style="font-size:var(--fs-xs);color:var(--neutral-500);">${dueLabel(h.dueDate)}</span>
         </div>`).join(''));
   } catch (e) { console.error(e); }
 }

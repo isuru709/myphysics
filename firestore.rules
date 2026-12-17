@@ -129,19 +129,63 @@ service cloud.firestore {
           allow delete: if admin();
         }
       }
+      function lessonLink(url) {
+        return url is string && url.size() <= 2048 &&
+          (url == '' || url.matches('https://[a-zA-Z0-9.-]+(:[0-9]+)?([/?#][^\\s]*)?'));
+      }
+      function lessonPost(d,hw) {
+        let title = hw ? d.title : d.name;
+        return title is string && title.size() > 0 && title.size() <= 160
+          && d.description is string && d.description.size() <= 4000 && lessonLink(d.url)
+          && d.updatedAt == request.time && d.createdAt is timestamp && d.createdBy is string
+          && (hw ? (d.keys().hasOnly(['title','description','url','dueDate','createdBy','createdAt','updatedAt'])
+            && (d.dueDate == null || (d.dueDate is string && d.dueDate.matches('[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])'))))
+            : (d.keys().hasOnly(['name','month','description','url','createdBy','createdAt','updatedAt','creatorName'])
+            && d.month is string && d.month.size()>0 && d.month.size()<=60
+            && (d.description.size()>0 || d.url.size()>0)));
+      }
+      function newPost(d,hw) {
+        return batchStaff() && d.createdBy == request.auth.uid && d.createdAt == request.time
+          && !('creatorName' in d) && lessonPost(d,hw);
+      }
+      function editPost(d,old,hw) {
+        return batchStaff() && (admin() || old.get('createdBy','') == request.auth.uid)
+          && d.createdBy == old.get('createdBy',request.auth.uid)
+          && d.createdAt == old.get('createdAt',request.time)
+          && d.get('creatorName','') == old.get('creatorName','') && lessonPost(d,hw);
+      }
+      function restoring(kind,id) {
+        return admin() && get(/databases/$(database)/documents/batches/$(batchId)/$(kind)/$(id)).data == request.resource.data;
+      }
       match /homework/{id} {
         allow read: if member();
-        allow write: if batchStaff();
+        allow create: if newPost(request.resource.data,true) || restoring('homeworkArchive',id);
+        allow update: if editPost(request.resource.data,resource.data,true);
+        allow delete: if admin();
         match /completions/{uid} {
-          allow read: if batchStaff() || (learner() && self(uid));
-          allow create, update: if batchStaff() && targetStudent(uid);
+          function activeTask() {
+            return exists(/databases/$(database)/documents/batches/$(batchId)/homework/$(id));
+          }
+          function validCompletion(d) {
+            return d.keys().hasOnly(['completed','rating','feedback','updatedAt'])
+              && d.completed is bool && d.rating is int && d.rating>=0 && d.rating<=5
+              && (d.completed || d.rating==0) && d.feedback is string && d.feedback.size()<=500
+              && d.updatedAt == request.time;
+          }
+          allow read: if activeTask() && (batchStaff() || (learner() && self(uid)));
+          allow create, update: if batchStaff() && activeTask() && targetStudent(uid)
+            && validCompletion(request.resource.data);
           allow delete: if admin();
         }
       }
       match /materials/{id} {
         allow read: if member();
-        allow write: if batchStaff();
+        allow create: if newPost(request.resource.data,false) || restoring('materialsArchive',id);
+        allow update: if editPost(request.resource.data,resource.data,false);
+        allow delete: if admin();
       }
+      match /homeworkArchive/{id} { allow read,write: if admin(); }
+      match /materialsArchive/{id} { allow read,write: if admin(); }
       match /{kind}/{item} {
         allow read: if kind in ['videos','articles','flyers','settings'] && member();
         allow write: if kind in ['videos','articles','flyers','settings'] && admin();
