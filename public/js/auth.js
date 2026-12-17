@@ -4,21 +4,7 @@
 import { auth, db } from './firebase-config.js';
 import { store } from './store.js';
 import { router } from './router.js';
-import { showToast } from './utils.js';
-
-// ── Hardcoded Admin Credentials ──
-const ADMIN_EMAIL = 'myphysicslanka@gmail.com';
-const ADMIN_PASSWORD = 'Myphysics@155';
-
-function getAdminProfile(user) {
-    return {
-        uid: user.uid,
-        role: 'admin',
-        status: 'approved',
-        email: ADMIN_EMAIL,
-        fullName: 'Super Admin',
-    };
-}
+import { sessionRole } from './services/session-role.js';
 
 // ── Shared Email Functions ──
 
@@ -44,112 +30,45 @@ export async function sendPasswordReset(email) {
     }
 }
 
-// Login with email and password
+// Resolve the same UID-bound profile for sign-in and page restoration.
+async function startSession(user) {
+    let profile = await getUserProfile(user.uid);
+    let role;
+    if (!profile) {
+        const pending = await db.collection('pendingRegistrations').doc(user.uid).get({ source: 'server' });
+        if (!pending.exists) throw new Error('No account profile. Ask the administrator to check your UID.');
+        if (user.emailVerified) {
+            profile = await promotePendingRegistration(user);
+            role = 'pending';
+        } else {
+            profile = { ...pending.data(), uid: user.uid };
+            role = 'unverified';
+        }
+    } else {
+        role = sessionRole(profile, user.emailVerified);
+    }
+    if (auth.currentUser?.uid !== user.uid) throw new Error('Session changed. Sign in again.');
+    store.set('user', user);
+    store.set('userProfile', profile);
+    store.set('role', role);
+    store.set('selectedBatch', role === 'student' ? profile.alYear :
+        ['admin', 'instructor', 'sub-teacher'].includes(role) ? localStorage.getItem('selectedBatch') : null);
+    return { ...profile, role };
+}
+
 export async function login(email, password) {
+    let user;
     try {
-        let cred;
-
-        // Check if this is the hardcoded admin
-        if (email.toLowerCase() === ADMIN_EMAIL) {
-            // Try sign in first; if user doesn't exist, auto-create
-            try {
-                cred = await auth.signInWithEmailAndPassword(email, password);
-            } catch (signInError) {
-                // Only auto-create if user truly doesn't exist
-                if (signInError.code === 'auth/user-not-found') {
-                    console.log('Admin account not found, creating...');
-                    cred = await auth.createUserWithEmailAndPassword(email, password);
-                } else {
-                    throw signInError;
-                }
-            }
-
-            // Ensure admin doc exists in Firestore (non-blocking)
-            let adminData = { role: 'admin', status: 'approved', fullName: 'Super Admin', email: ADMIN_EMAIL };
-            try {
-                const adminDoc = await db.collection('users').doc(cred.user.uid).get();
-                if (adminDoc.exists) {
-                    adminData = { ...adminData, ...adminDoc.data() };
-                } else {
-                    await db.collection('users').doc(cred.user.uid).set({
-                        role: 'admin', status: 'approved',
-                        email: ADMIN_EMAIL, fullName: 'Super Admin',
-                        createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-                    });
-                }
-            } catch (firestoreErr) {
-                console.warn('Firestore admin doc write failed (check rules):', firestoreErr.message);
-                // Continue anyway — admin can still login with hardcoded profile
-            }
-            const profile = { uid: cred.user.uid, ...adminData };
-            store.set('user', cred.user);
-            store.set('userProfile', profile);
-            store.set('role', 'admin');
-            return profile;
-        }
-
-        // Non-admin login
-        cred = await auth.signInWithEmailAndPassword(email, password);
-        const profile = await getUserProfile(cred.user.uid);
-
-        if (!profile) {
-            // No users doc — check pendingRegistrations
-            const pendingDoc = await db.collection('pendingRegistrations').doc(cred.user.uid).get();
-            if (pendingDoc.exists) {
-                if (cred.user.emailVerified) {
-                    // Email verified — promote to real profile
-                    const promoted = await promotePendingRegistration(cred.user);
-                    store.set('user', cred.user);
-                    store.set('userProfile', promoted);
-                    store.set('role', 'pending');
-                    return { ...promoted, role: 'pending' };
-                } else {
-                    // Not yet verified
-                    store.set('user', cred.user);
-                    store.set('userProfile', { uid: cred.user.uid, ...pendingDoc.data() });
-                    store.set('role', 'unverified');
-                    return { uid: cred.user.uid, ...pendingDoc.data(), role: 'unverified' };
-                }
-            }
-            await auth.signOut();
-            throw new Error('Account not found in system.');
-        }
-        if (profile.role === 'student' && profile.banned === true) {
-            // Banned student — sign out immediately
-            await auth.signOut();
-            store.set('userProfile', profile);
-            store.set('role', 'banned');
-            throw new Error('Your account has been temporarily suspended. Please contact your instructor or admin.');
-        }
-        if (profile.role === 'student' && profile.status !== 'approved') {
-            store.set('user', cred.user);
-            store.set('userProfile', profile);
-            store.set('role', 'pending');
-            return { ...profile, role: 'pending' };
-        }
-
-        // Email verification check — only for students
-        if (profile.role === 'student' && !cred.user.emailVerified) {
-            store.set('user', cred.user);
-            store.set('userProfile', profile);
-            store.set('role', 'unverified');
-            return { ...profile, role: 'unverified' };
-        }
-
-        store.set('user', cred.user);
-        store.set('userProfile', profile);
-        store.set('role', profile.role);
-        return profile;
+        ({ user } = await auth.signInWithEmailAndPassword(email.trim(), password));
+        return await startSession(user);
     } catch (error) {
-        console.error('Login error:', error.code, error.message);
-        const messages = {
-            'auth/user-not-found': 'No account found with this email.',
-            'auth/wrong-password': 'Incorrect password.',
-            'auth/invalid-email': 'Invalid email address.',
-            'auth/too-many-requests': 'Too many attempts. Try again later.',
-            'auth/invalid-credential': 'Invalid email or password.',
-        };
-        throw new Error(messages[error.code] || error.message);
+        if (user && auth.currentUser?.uid === user.uid) {
+            store.reset();
+            await auth.signOut();
+        }
+        if (error.code === 'auth/too-many-requests') throw new Error('Too many attempts. Try again later.');
+        if (error.code) throw new Error('Sign-in failed. Check your credentials and connection.');
+        throw error;
     }
 }
 
@@ -167,7 +86,7 @@ export async function registerStudent(data, password) {
 
         // Store registration data in temporary collection (NOT users/)
         await db.collection('pendingRegistrations').doc(cred.user.uid).set({
-            email: data.email,
+            email: cred.user.email,
             fullName: data.fullName,
             alYear: data.alYear,
             stream: data.stream,
@@ -184,7 +103,7 @@ export async function registerStudent(data, password) {
 
         // Keep user signed in for verify-email page
         store.set('user', cred.user);
-        store.set('userProfile', { uid: cred.user.uid, email: data.email, fullName: data.fullName });
+        store.set('userProfile', { uid: cred.user.uid, email: cred.user.email, fullName: data.fullName });
         store.set('role', 'unverified');
         return true;
     } catch (error) {
@@ -197,6 +116,8 @@ export async function registerStudent(data, password) {
 
 // Promote a verified pending registration to a real user profile
 async function promotePendingRegistration(user) {
+    if (!user.emailVerified || auth.currentUser?.uid !== user.uid) throw new Error('Verify your email first.');
+    await user.getIdToken(true);
     const pendingDoc = await db.collection('pendingRegistrations').doc(user.uid).get();
     if (!pendingDoc.exists) throw new Error('No pending registration found.');
 
@@ -204,7 +125,7 @@ async function promotePendingRegistration(user) {
     const profile = {
         role: 'student',
         status: 'pending',
-        email: data.email,
+        email: user.email,
         fullName: data.fullName,
         alYear: data.alYear,
         stream: data.stream,
@@ -220,10 +141,10 @@ async function promotePendingRegistration(user) {
         createdAt: data.createdAt || firebase.firestore.FieldValue.serverTimestamp(),
     };
 
-    // Create real user profile
-    await db.collection('users').doc(user.uid).set(profile);
-    // Delete temp doc
-    await db.collection('pendingRegistrations').doc(user.uid).delete();
+    const batch = db.batch();
+    batch.set(db.collection('users').doc(user.uid), profile);
+    batch.delete(pendingDoc.ref);
+    await batch.commit();
 
     return { uid: user.uid, ...profile };
 }
@@ -248,34 +169,40 @@ export async function cancelRegistration() {
     store.reset();
 }
 
-// Register an instructor (admin only)
-export async function registerInstructor(email, password, name, canEditMarks = false) {
+// A separate, memory-only Auth instance keeps Firestore on the administrator session.
+export async function registerStaff(email, password, name, role, canEditMarks = false) {
+    const adminUid = auth.currentUser?.uid;
+    if (!adminUid || store.get('role') !== 'admin' || !['instructor', 'sub-teacher'].includes(role)) {
+        throw new Error('Administrator access required.');
+    }
+    const secondary = firebase.initializeApp(firebase.app().options, 'staff-' + crypto.randomUUID());
     try {
-        const adminUser = auth.currentUser;
-        const adminEmail = store.get('userProfile')?.email;
-
-        const cred = await auth.createUserWithEmailAndPassword(email, password);
-        await db.collection('users').doc(cred.user.uid).set({
-            role: 'instructor',
-            status: 'approved',
-            email: email,
-            fullName: name,
-            canEditMarks: !!canEditMarks,
-            createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-        });
-
-        await auth.signOut();
-        return { success: true, message: 'Instructor registered. You may need to re-login.' };
-    } catch (error) {
-        throw error;
+        const staffAuth = secondary.auth();
+        await staffAuth.setPersistence(firebase.auth.Auth.Persistence.NONE);
+        const { user } = await staffAuth.createUserWithEmailAndPassword(email.trim(), password);
+        try {
+            if (auth.currentUser?.uid !== adminUid) throw new Error('Administrator session changed.');
+            await db.collection('users').doc(user.uid).set({
+                role, status: 'approved', banned: false,
+                email: user.email, fullName: name.trim(),
+                canEditMarks: role === 'instructor' && canEditMarks === true,
+                createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+            });
+        } catch (error) {
+            try { await user.delete(); }
+            catch { throw new Error('Profile setup failed. Check Firebase Authentication for an incomplete account.'); }
+            throw error;
+        }
+    } finally {
+        await secondary.delete();
     }
 }
 
 // Get user profile from Firestore
 export async function getUserProfile(uid) {
-    const doc = await db.collection('users').doc(uid).get();
+    const doc = await db.collection('users').doc(uid).get({ source: 'server' });
     if (doc.exists) {
-        return { uid, ...doc.data() };
+        return { ...doc.data(), uid };
     }
     return null;
 }
@@ -317,73 +244,23 @@ export async function logout() {
     router.navigate('/login');
 }
 
-// Auth state listener
+// Login and registration own subsequent sign-ins. Restore only the initial session.
 export function initAuthListener() {
-    return new Promise((resolve) => {
-        auth.onAuthStateChanged(async (user) => {
-            if (user) {
-                // Check hardcoded admin
-                if (user.email?.toLowerCase() === ADMIN_EMAIL) {
-                    let adminData = { role: 'admin', status: 'approved', fullName: 'Super Admin', email: ADMIN_EMAIL };
-                    try {
-                        const adminDoc = await db.collection('users').doc(user.uid).get();
-                        if (adminDoc.exists) adminData = { ...adminData, ...adminDoc.data() };
-                    } catch (e) { console.warn('Firestore read failed for admin:', e.message); }
-                    const profile = { uid: user.uid, ...adminData };
-                    store.set('user', user);
-                    store.set('userProfile', profile);
-                    store.set('role', 'admin');
-                    const savedBatch = localStorage.getItem('selectedBatch');
-                    if (savedBatch) store.set('selectedBatch', savedBatch);
-                } else {
-                    const profile = await getUserProfile(user.uid);
-                    if (profile && (profile.role !== 'student' || profile.status === 'approved')) {
-                        // Banned check — FIRST, before anything else
-                        if (profile.role === 'student' && profile.banned === true) {
-                            await auth.signOut();
-                            store.set('userProfile', profile);
-                            store.set('role', 'banned');
-                        // Email verification check
-                        } else if (profile.role === 'student' && !user.emailVerified) {
-                            store.set('user', user);
-                            store.set('userProfile', profile);
-                            store.set('role', 'unverified');
-                        } else {
-                            store.set('user', user);
-                            store.set('userProfile', profile);
-                            store.set('role', profile.role);
-                            const savedBatch = localStorage.getItem('selectedBatch');
-                            if (savedBatch) store.set('selectedBatch', savedBatch);
-                        }
-                    } else if (profile && profile.role === 'student' && profile.status === 'pending') {
-                        store.set('user', user);
-                        store.set('userProfile', profile);
-                        store.set('role', 'pending');
-                    } else if (!profile) {
-                        // No users doc — check pendingRegistrations
-                        try {
-                            const pendingDoc = await db.collection('pendingRegistrations').doc(user.uid).get();
-                            if (pendingDoc.exists) {
-                                if (user.emailVerified) {
-                                    const promoted = await promotePendingRegistration(user);
-                                    store.set('user', user);
-                                    store.set('userProfile', promoted);
-                                    store.set('role', 'pending');
-                                } else {
-                                    store.set('user', user);
-                                    store.set('userProfile', { uid: user.uid, ...pendingDoc.data() });
-                                    store.set('role', 'unverified');
-                                }
-                            }
-                            // If neither exists, user is orphaned — do nothing, loading screen clears
-                        } catch (e) {
-                            console.warn('Failed to check pendingRegistrations:', e.message);
-                        }
-                    }
-                }
+    return new Promise(resolve => {
+        let initial = true;
+        auth.onAuthStateChanged(async user => {
+            if (!user) store.reset();
+            if (!initial) return;
+            initial = false;
+            try {
+                if (user) await startSession(user);
+            } catch {
+                store.reset();
+                if (user && auth.currentUser?.uid === user.uid) await auth.signOut().catch(() => {});
+            } finally {
+                store.set('loading', false);
+                resolve();
             }
-            store.set('loading', false);
-            resolve();
         });
     });
 }

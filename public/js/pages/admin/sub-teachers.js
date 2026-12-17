@@ -1,8 +1,8 @@
 // ================================================
 // Admin - Sub Teacher Management - Physics LMS
 // ================================================
-import { db, auth } from '../../firebase-config.js';
-import { store } from '../../store.js';
+import { db } from '../../firebase-config.js';
+import { registerStaff } from '../../auth.js';
 import { renderDashboardLayout, attachLayoutListeners } from '../../layout.js';
 import { showToast, confirmDialog, formatDate, getInitials } from '../../utils.js';
 
@@ -117,7 +117,7 @@ export async function renderAdminSubTeachers(container) {
               <input type="password" class="form-input" id="teacher-password" placeholder="Min 6 characters" required minlength="6" />
             </div>
             <div style="background:var(--warning-bg);border:1px solid rgba(245,158,11,0.2);border-radius:var(--radius-md);padding:0.75rem;margin-bottom:1rem;">
-              <p style="font-size:var(--fs-xs);color:var(--warning-400);">⚠️ Important: Creating a sub-teacher account will briefly sign you out. You will need to log back in.</p>
+              <p style="font-size:var(--fs-xs);color:var(--warning-400);">You will stay signed in as administrator.</p>
             </div>
           </div>
           <div class="modal-footer">
@@ -142,23 +142,10 @@ export async function renderAdminSubTeachers(container) {
       btn.innerHTML = '<span class="spinner"></span> Creating...';
 
       try {
-        // Save current admin info
-        const adminEmail = store.get('userProfile')?.email;
-
-        // Create sub-teacher account
-        const cred = await auth.createUserWithEmailAndPassword(email, password);
-        await db.collection('users').doc(cred.user.uid).set({
-          role: 'sub-teacher',
-          status: 'approved',
-          email: email,
-          fullName: name,
-          createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-        });
-
-        showToast('Sub teacher registered! Please log back in.', 'success', 5000);
+        await registerStaff(email, password, name, 'sub-teacher');
+        showToast('Staff account created.', 'success');
         mc.innerHTML = '';
-        // The admin gets signed out — redirect to login
-        setTimeout(() => { window.location.hash = '#/login'; window.location.reload(); }, 1500);
+        await loadTeachers();
       } catch (error) {
         showToast(error.message, 'error');
         btn.disabled = false;
