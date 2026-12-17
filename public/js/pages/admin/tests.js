@@ -89,7 +89,7 @@ export async function renderAdminTests(container) {
           </p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn btn-secondary btn-sm download-template" data-id="${t.id}" data-name="${t.name}">⬇️ Template</button>
+          <button class="btn btn-secondary btn-sm download-template" data-id="${t.id}" data-name="${t.name}">${t.parts ? 'Choose part & template' : '⬇️ Template (XLSX)'}</button>
           <button class="btn btn-primary btn-sm upload-marks" data-id="${t.id}" data-name="${t.name}">⬆️ Upload Marks</button>
           <button class="btn btn-sm ${t.locked ? 'btn-secondary' : 'btn-success'} toggle-lock" data-id="${t.id}" data-locked="${t.locked}">
             ${t.locked ? '🔒 Hide' : '🔓 Publish'}
@@ -102,7 +102,15 @@ export async function renderAdminTests(container) {
 
     // Download template
     el.querySelectorAll('.download-template').forEach(btn => {
-      btn.addEventListener('click', () => downloadTemplate(btn.dataset.name));
+      btn.addEventListener('click', () => {
+        const test = tests.find(t => t.id === btn.dataset.id);
+        if (test?.parts) {
+          window.location.hash = '#/admin/exam-import?testId=' + encodeURIComponent(test.id);
+          return;
+        }
+        if (!window.XLSX) return showToast('Excel support unavailable. Reload and try again.', 'error');
+        downloadTemplate(btn.dataset.name);
+      });
     });
 
     // Upload marks

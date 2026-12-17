@@ -1,3 +1,9 @@
+import { headersFor, templateRows, downloadCsv, parseCsv, rosterByIndex } from '../../services/marks-csv.js';
+
+function escapeText(value) {
+  return String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+}
+
 import { db } from '../../firebase-config.js';
 import { store } from '../../store.js';
 import { renderDashboardLayout, attachLayoutListeners } from '../../layout.js';
@@ -38,7 +44,7 @@ export async function renderExamImport(container, params) {
 
     renderImportUI();
   } catch(e) {
-    document.getElementById('import-content').innerHTML = `<div class="card"><p class="text-error">${e.message}</p></div>`;
+    document.getElementById('import-content').innerHTML = `<div class="card"><p class="text-error">${escapeText(e.message)}</p></div>`;
   }
 }
 
@@ -53,7 +59,7 @@ function renderImportUI() {
 
   el.innerHTML = `
     <div class="card mb-4">
-      <h3>${testDoc.name}</h3>
+      <h3>${escapeText(testDoc.name)}</h3>
       <p style="font-size:var(--fs-sm);color:var(--neutral-400);margin-bottom:1rem;">Select a part to import marks or perform manual corrections.</p>
       <div class="tabs mb-4" id="part-tabs">
          ${parts.map((p, i) => `<button class="tab ${i === 0 ? 'active' : ''}" data-part="${p}">${p.toUpperCase()}</button>`).join('')}
@@ -80,21 +86,23 @@ async function loadPartWorkspace() {
   ws.innerHTML = `<div class="skeleton skeleton-card" style="height:300px;"></div>`;
   
   const batch = store.get('selectedBatch');
-  const snap = await db.collection('batches').doc(batch).collection('tests').doc(testDoc.id)
-                       .collection('parts').doc(currentPartId).collection('marks').get();
-  
-  const marksMap = {};
-  snap.docs.forEach(d => { marksMap[d.id] = d.data(); });
-  existingMarks[currentPartId] = marksMap;
-
-  renderWorkspaceContent();
+  const part = currentPartId;
+  const test = testDoc;
+  const loading = ws.firstElementChild;
+  currentPreviewData = null;
+  try {
+    const snap = await db.collection('batches').doc(batch).collection('tests').doc(test.id)
+      .collection('parts').doc(part).collection('marks').get();
+    if (!loading.isConnected) return;
+    existingMarks[part] = Object.fromEntries(snap.docs.map(d => [d.id, d.data()]));
+    renderWorkspaceContent();
+  } catch (error) {
+    if (loading.isConnected) ws.textContent = 'Unable to load marks. ' + error.message;
+  }
 }
 
 function getExpectedHeaders() {
-  if (currentPartId === 'mcq') return ['index_number', 'mcq_marks'];
-  if (currentPartId === 'se') return ['index_number', 'Q1', 'Q2', 'Q3', 'Q4'];
-  if (currentPartId === 'essay') return ['index_number', 'Q5', 'Q6', 'Q7', 'Q8', 'Q9_A', 'Q9_B', 'Q10_A', 'Q10_B'];
-  return [];
+  return headersFor(currentPartId, testDoc.parts[currentPartId].fields);
 }
 
 function renderWorkspaceContent() {
@@ -133,8 +141,8 @@ function renderWorkspaceContent() {
                ${roster.map(s => {
                   const r = existingMarks[currentPartId][s.uid] || { fields: {} };
                   return `<tr>
-                     <td style="font-family:monospace;">${s.registrationNo}</td>
-                     <td>${s.fullName}</td>
+                     <td style="font-family:monospace;">${escapeText(s.registrationNo)}</td>
+                     <td>${escapeText(s.fullName)}</td>
                      ${Object.keys(partConfig.fields).map(f => {
                          const val = r.fields[f];
                          let display = '<span style="color:var(--neutral-500)">Pending</span>';
@@ -185,34 +193,49 @@ function renderWorkspaceContent() {
 }
 
 function downloadTemplate(isCsv) {
-  const headers = getExpectedHeaders();
-  const data = [headers, ...roster.map(s => [s.registrationNo, ...Array(headers.length-1).fill('')])];
-  const ws = XLSX.utils.aoa_to_sheet(data);
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Marks');
-  if (isCsv) {
-    XLSX.writeFile(wb, `${testDoc.name}_${currentPartId}_template.csv`);
-  } else {
-    XLSX.writeFile(wb, `${testDoc.name}_${currentPartId}_template.xlsx`);
+  try {
+    const data = templateRows(getExpectedHeaders(), roster);
+    const name = String(testDoc.name || 'exam').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 90)
+      + '_' + currentPartId + '_template';
+    if (isCsv) return downloadCsv(data, name);
+    if (!window.XLSX) throw new Error('Excel support unavailable. Choose CSV instead.');
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(data), 'Marks');
+    XLSX.writeFile(wb, name + '.xlsx');
+  } catch (error) {
+    showToast(escapeText(error.message), 'error');
   }
 }
 
 let currentPreviewData = null;
+let readVersion = 0;
+let saving = false;
 
-function parseFile(file) {
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = (e) => {
-    try {
-      const wb = XLSX.read(e.target.result, { type: 'array' });
-      const ws = wb.Sheets[wb.SheetNames[0]];
-      const raw = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+async function parseFile(file) {
+  if (!file || saving) return;
+  const version = ++readVersion;
+  const button = document.getElementById('btn-confirm-import');
+  button.disabled = true;
+  currentPreviewData = null;
+  document.getElementById('preview-section').style.display = 'none';
+  document.getElementById('import-file').value = '';
+  try {
+      const csv = /\.csv$/i.test(file.name);
+      const input = csv ? await file.text() : await file.arrayBuffer();
+      if (!button.isConnected || version !== readVersion) return;
+      let raw;
+      if (csv) raw = parseCsv(input);
+      else {
+        if (!window.XLSX) throw new Error('Excel support unavailable. Choose CSV instead.');
+        const wb = XLSX.read(input, { type: 'array' });
+        raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
+      }
 
       const headersRow = raw[0] || [];
       const dataRows = raw.slice(1);
       
       const expectedHeaders = getExpectedHeaders();
-      const headerMap = {};
+      const headerMap = Object.create(null);
       
       // Verify headers
       const missingHeaders = [];
@@ -225,7 +248,7 @@ function parseFile(file) {
          if (seen.has(sh)) dupHeaders.push(sh);
          seen.add(sh);
          if (expectedHeaders.includes(sh)) headerMap[sh] = idx;
-         else if (sh) extraHeaders.push(sh);
+         else extraHeaders.push(sh || '(blank)');
       });
       
       expectedHeaders.forEach(h => {
@@ -244,8 +267,7 @@ function parseFile(file) {
       }
       
       const partConfig = testDoc.parts[currentPartId];
-      const rosterMap = {};
-      roster.forEach(s => rosterMap[s.registrationNo] = s);
+      const rosterMap = rosterByIndex(roster);
       
       const processedRows = [];
       const indexSeen = new Set();
@@ -254,10 +276,14 @@ function parseFile(file) {
       dataRows.forEach((row, rowIdx) => {
          const rowNum = rowIdx + 2; // +1 for 0-index, +1 for header
          const rawIndex = String(row[headerMap['index_number']]).trim();
-         if (!rawIndex) return; // Skip completely empty rows
+         if (row.every(cell => !String(cell).trim())) return;
+         if (!rawIndex || row.length !== headersRow.length) {
+           rowErrors.push('Row ' + rowNum + ': missing index or incorrect column count.');
+           return;
+         }
          
          const sErrors = [];
-         const student = rosterMap[rawIndex];
+         const student = rosterMap.get(rawIndex);
          
          if (!student) sErrors.push(`Unknown index '${rawIndex}'`);
          if (indexSeen.has(rawIndex)) sErrors.push(`Duplicate index in file '${rawIndex}'`);
@@ -300,13 +326,12 @@ function parseFile(file) {
          }
       });
       
+      if (!processedRows.length && !rowErrors.length) rowErrors.push('No student rows found.');
       showPreviewErrors([], rowErrors, processedRows);
       
     } catch(err) {
-      showToast('Error parsing file: ' + err.message, 'error');
+      if (button.isConnected && version === readVersion) showPreviewErrors([err.message], [], []);
     }
-  };
-  reader.readAsArrayBuffer(file);
 }
 
 function showPreviewErrors(globalErrors, rowErrors, data) {
@@ -318,7 +343,7 @@ function showPreviewErrors(globalErrors, rowErrors, data) {
   if (allErrs.length > 0) {
       errContainer.innerHTML = `<div style="background:var(--error-bg);padding:1rem;border-radius:4px;color:var(--error-400);font-size:13px;max-height:200px;overflow-y:auto;">
          <strong style="display:block;margin-bottom:8px;">Validation Failed (${allErrs.length} errors)</strong>
-         <ul style="margin:0;padding-left:1rem;">${allErrs.map(e => `<li>${e}</li>`).join('')}</ul>
+         <ul style="margin:0;padding-left:1rem;">${allErrs.map(e => `<li>${escapeText(e)}</li>`).join('')}</ul>
       </div>`;
       document.getElementById('preview-table').innerHTML = '';
       document.getElementById('btn-confirm-import').disabled = true;
@@ -338,8 +363,8 @@ function showPreviewErrors(globalErrors, rowErrors, data) {
       data.forEach(d => {
          html += `<tr>
             <td>${d.rowNum}</td>
-            <td style="font-family:monospace;">${d.student.registrationNo}</td>
-            <td>${d.student.fullName}</td>`;
+            <td style="font-family:monospace;">${escapeText(d.student.registrationNo)}</td>
+            <td>${escapeText(d.student.fullName)}</td>`;
             
          const existing = existingMarks[currentPartId][d.student.uid]?.fields || {};
             
@@ -373,27 +398,34 @@ function showPreviewErrors(globalErrors, rowErrors, data) {
 
 document.addEventListener('click', async (e) => {
   if (e.target.id === 'btn-confirm-import') {
-      if (!currentPreviewData) return;
+      if (saving || !currentPreviewData || e.target.disabled) return;
+      const preview = currentPreviewData;
+      const rows = preview.filter(d => Object.values(d.newFields).some(f => f.status !== 'preserve'));
+      if (!rows.length) return showToast('No marks to import.', 'warning');
+      saving = true;
+      const testId = testDoc.id;
+      const partId = currentPartId;
+      const previous = existingMarks[partId];
       const btn = e.target;
       btn.disabled = true;
       btn.innerHTML = '<span class="spinner"></span> Saving...';
       
       try {
           const batch = store.get('selectedBatch');
-          // Start atomic chunked commit
-          const batchSize = 400; // Under 500 limit
+          // Each chunk commits independently.
+          const batchSize = 200; // Each changed row writes marks and history.
           let savedCount = 0;
           
-          for (let i = 0; i < currentPreviewData.length; i += batchSize) {
-              const chunk = currentPreviewData.slice(i, i + batchSize);
+          for (let i = 0; i < rows.length; i += batchSize) {
+              const chunk = rows.slice(i, i + batchSize);
               const writeBatch = db.batch();
               
               chunk.forEach(d => {
                   const sUid = d.student.uid;
-                  const ref = db.collection('batches').doc(batch).collection('tests').doc(testDoc.id)
-                              .collection('parts').doc(currentPartId).collection('marks').doc(sUid);
+                  const ref = db.collection('batches').doc(batch).collection('tests').doc(testId)
+                              .collection('parts').doc(partId).collection('marks').doc(sUid);
                   
-                  const existing = existingMarks[currentPartId][sUid] || { fields: {} };
+                  const existing = previous[sUid] || { fields: {} };
                   const mergedFields = { ...existing.fields };
                   
                   let hasChanges = false;
@@ -415,13 +447,13 @@ document.addEventListener('click', async (e) => {
                       }, { merge: true });
                       
                       // Add history record
-                      const histRef = db.collection('batches').doc(batch).collection('tests').doc(testDoc.id).collection('history').doc();
+                      const histRef = db.collection('batches').doc(batch).collection('tests').doc(testId).collection('history').doc();
                       writeBatch.set(histRef, {
                           timestamp: firebase.firestore.FieldValue.serverTimestamp(),
                           actorUid: store.get('user').uid,
                           action: 'import',
                           studentUid: sUid,
-                          partId: currentPartId,
+                          partId,
                           changes: d.newFields
                       });
                   }
@@ -431,6 +463,7 @@ document.addEventListener('click', async (e) => {
               savedCount += chunk.length;
           }
           
+          if (!btn.isConnected || currentPreviewData !== preview) return;
           showToast(`Imported ${savedCount} rows successfully!`, 'success');
           document.getElementById('preview-section').style.display = 'none';
           document.getElementById('import-file').value = '';
@@ -440,6 +473,8 @@ document.addEventListener('click', async (e) => {
           showToast('Import failed: ' + err.message, 'error');
           btn.disabled = false;
           btn.textContent = 'Commit Import';
+      } finally {
+          saving = false;
       }
   }
 });
@@ -474,7 +509,7 @@ function showEditModal(studentUid) {
       <div class="modal-overlay" id="edit-overlay">
         <div class="modal">
           <div class="modal-header">
-            <h3>Manual Correction - ${s.fullName}</h3>
+            <h3>Manual Correction - ${escapeText(s.fullName)}</h3>
             <button class="modal-close" onclick="document.getElementById('edit-modal-wrapper').remove()">✕</button>
           </div>
           <div class="modal-body">
