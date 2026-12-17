@@ -50,7 +50,10 @@ const docs={
   'users/wait':{...student,status:'pending'},
   [batch]:{},[batch+'/roster/alice']:{fullName:'Sample',registrationNo:'00123'},
   'batches/2028/roster/other':{fullName:'Other',registrationNo:'007'},
-  'batches/2028/videos/v':{},'users/none':{role:'instructor',status:'approved'},[draft]:{...plan,locked:false},[live]:{...plan,locked:true},
+  'batches/2028/videos/v':{},'users/none':{role:'instructor',status:'approved'},[draft]:{...plan,locked:false},[live]:{...plan,locked:true,ranksShared:true},
+  [test+'private']:{locked:true,ranksShared:false},[test+'private/rankings/published']:{},
+  [test+'old']:{locked:true},[test+'old/rankings/published']:{},
+  [test+'noshares']:{locked:true,...plan},[test+'noshares/rankings/published']:{},
   [live+'/marks/alice']:{marks:40},[live+'/parts/mcq/marks/alice']:{fields:{}},
   [draft+'/marks/alice']:{marks:10},[live+'/rankings/published']:{},
   [batch+'/videos/v']:{},[batch+'/homework/h']:{},[batch+'/materials/m']:{},
@@ -83,6 +86,10 @@ await check('published',read('alice',live));
 await check('legacy score',read('alice',live+'/marks/alice'));
 await check('own part',read('alice',live+'/parts/mcq/marks/alice'));
 await check('other part',read('bob',live+'/parts/mcq/marks/alice'),403);
+await check('stale disabled board denied',read('alice',test+'private/rankings/published'),403);
+await check('unshared multipart board denied',read('alice',test+'noshares/rankings/published'),403);
+await check('old published legacy board',read('alice',test+'old/rankings/published'));
+await check('admin can review hidden board',read('admin',test+'private/rankings/published'));
 const boardPath = live+'/rankings/published';
 const entry = {alias:'a'.repeat(24),score:80,district:'Matara',stream:'Biology'};
 await check('admin shares board',put('admin',boardPath,{rows:[entry]}));

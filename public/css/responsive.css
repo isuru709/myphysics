@@ -199,3 +199,30 @@ html:has(.modal-overlay) {overflow:hidden}
   #s-recent-marks>div {gap:12px}
   #s-recent-marks>div>span:last-child {flex-shrink:0}
 }
+
+/* Paper rankings and history */
+#rank-panel {overflow-wrap:anywhere}
+#rank-panel [hidden] {display:none!important}
+#rank-panel .filter-bar {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));align-items:end;gap:12px}
+#rank-panel .filter-bar label,.rank-search {display:grid;gap:5px;min-width:0}
+#rank-panel .filter-bar .form-select {min-width:0;width:100%;text-overflow:ellipsis}
+.rank-search {margin-bottom:14px}
+.rank-stats {display:flex;gap:12px 22px;flex-wrap:wrap}
+.rank-papers {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px}
+.rank-papers .card {display:grid;gap:8px;align-content:start}
+.rank-papers h3 {font-size:1rem}
+.rank-person {background:none;color:var(--accent-400);border:none;cursor:pointer;text-align:left;font:inherit;min-height:44px;white-space:normal;overflow-wrap:anywhere}
+dialog.rank-history {margin:auto;width:min(94vw,540px);max-height:88dvh;overflow:auto;padding:20px;color:#f4f7fc;background:#111d34;border:1px solid #405271;border-radius:16px;line-height:1.6}
+.rank-history::backdrop {background:rgba(4,9,21,.78)}
+.rank-history>div {border-top:1px solid #405271;margin-top:12px;padding-top:12px}
+.rank-history button {float:right;min-height:44px}
+#marks-tabs {flex-wrap:wrap;white-space:normal}
+#marks-tabs button {max-width:100%;overflow-wrap:anywhere;white-space:normal}
+@media(max-width:600px){
+  #rank-panel .filter-bar {grid-template-columns:repeat(2,minmax(0,1fr))}
+  #rank-panel .filter-bar label:nth-child(-n+4),#lb-limit {grid-column:1/-1}
+  #rank-panel .form-select,#lb-search {font-size:16px}
+  #rank-panel td:nth-last-child(2)::before {content:'Papers · '}
+  #rank-panel .data-table td:last-child {font-size:14px}
+}
+@media(max-width:360px){#rank-panel .filter-bar {grid-template-columns:1fr}}

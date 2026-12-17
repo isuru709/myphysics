@@ -1,4 +1,5 @@
 import { summary, percentRows } from '../../services/rankings.js';
+import {examCatalog} from '../../services/competition.js';
 import { fullPaper, hasScoring } from '../../services/scoring.js';
 import { renderMarkup } from '../../services/render.js';
 import { published, myResult, display } from '../../services/results.js';
@@ -8,14 +9,6 @@ import { published, myResult, display } from '../../services/results.js';
 import { db } from '../../firebase-config.js';
 import { store } from '../../store.js';
 import { renderDashboardLayout, attachLayoutListeners } from '../../layout.js';
-
-const CATEGORIES = [
-  { id: 'all', label: 'All results', icon: '📝' },
-  { id: 'main', label: 'Main Tests', icon: '📄' },
-  { id: 'mock', label: 'Mock Tests', icon: '📋' },
-  { id: 'unit_paper', label: 'Unit Paper', icon: '📑' },
-  { id: 'full_paper', label: 'Full Paper', icon: '📚' },
-];
 
 function progress(rows) {
   const scored = rows.filter(r=>Number.isFinite(r.percent));
@@ -42,7 +35,8 @@ export async function renderStudentMarks(container) {
       <h1>📝 My Marks</h1>
     </div>
     <div class="tabs mb-6" id="marks-tabs">
-      ${CATEGORIES.map((c, i) => `<button class="tab ${i === 0 ? 'active' : ''}" data-cat="${c.id}">${c.icon} ${c.label}</button>`).join('')}
+      <button class="tab active" data-cat="all">All results</button>
+      <button class="tab" data-cat="full_paper">Full format</button>
     </div>
     <div id="marks-content">
       <div class="skeleton skeleton-card" style="height:200px;"></div>
@@ -50,20 +44,34 @@ export async function renderStudentMarks(container) {
   `));
   attachLayoutListeners();
 
+  const tabs=container.querySelector('#marks-tabs');
+  const el=container.querySelector('#marks-content');
+  let exams,catalog;
+  const cache=new Map();
+  try {
+    const [snap,types]=await Promise.all([published(db.collection('batches').doc(batch)).get(),db.collection('examTypes').get()]);
+    if(!tabs.isConnected)return;
+    exams=snap.docs.map(d=>({...d.data(),id:d.id,ref:d.ref}));
+    catalog=examCatalog(types.docs.map(d=>({...d.data(),id:d.id})),exams);
+    for(const [id,name] of catalog.labels){
+      const button=document.createElement('button');
+      button.className='tab';
+      button.dataset.cat='type:'+id;
+      button.textContent=name;
+      tabs.append(button);
+    }
+  }catch{el.textContent='Failed to load marks. Reopen My Marks to retry.';return}
   let currentCategory = 'all';
   let version = 0;
 
   async function loadMarks() {
-    const el = document.getElementById('marks-content');
+
     el.innerHTML = '<div class="skeleton skeleton-card" style="height:200px;"></div>';
 
+    const request = ++version;
     try {
-      const request = ++version;
       const category = currentCategory;
-      const allSnap = await published(db.collection('batches').doc(batch)).get();
-      const unlocked = allSnap.docs
-        .map(d => ({ ...d.data(), id: d.id, ref: d.ref }))
-        .filter(t => category === 'all' || (category === 'full_paper' && fullPaper(t)) || (t.category || t.typeId) === category)
+      const unlocked = exams.filter(t=>category==='all' || (category==='full_paper' && fullPaper(t)) || 'type:'+catalog.type(t)===category)
         .sort((a, b) => {
           const ta = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
           const tb = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
@@ -78,7 +86,9 @@ export async function renderStudentMarks(container) {
 
       let rows = [];
       for (const test of unlocked) {
-        const result = await myResult(test, profile.uid);
+        if(request!==version || !el.isConnected)return;
+        if(!cache.has(test.id))cache.set(test.id,await myResult(test,profile.uid));
+        const result=cache.get(test.id);
         const percent = percentRows(test,[{score:result.score}])[0]?.score;
         rows.push({percent,name:display(test.name),marks:result.score,percentage:hasScoring(test),detail:display(result.detail)});
       }
@@ -104,7 +114,7 @@ export async function renderStudentMarks(container) {
       </div>
     `);
     } catch (err) {
-      console.error('Load marks error:', err);
+      if(request!==version||!el.isConnected)return;
       el.innerHTML = '<div class="empty-state"><div class="empty-state-icon">❌</div><div class="empty-state-title">Failed to load marks</div></div>';
     }
   }

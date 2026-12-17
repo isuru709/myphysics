@@ -1,4 +1,5 @@
 import { hasScoring, calculateScore, fullPaper } from './scoring.js';
+import { visibleBoard } from './competition.js';
 import { rankingRows } from './results.js';
 
 export const rankable = exam => !exam.parts || hasScoring(exam);
@@ -11,7 +12,7 @@ export function matchesGroup(exam,group) {
 export function percentRows(exam,rows) {
   const max = exam.parts ? 100 : exam.maxMarks ?? exam.totalMarks ?? 100;
   if (!Number.isFinite(max) || max <= 0) return [];
-  return rows.filter(r => Number.isFinite(r.score) && r.score >= 0 && r.score <= max)
+  return rows.filter(r => r && Number.isFinite(r.score) && r.score >= 0 && r.score <= max)
     .map(r => ({...r,score:Math.round((r.score / max * 100 + 1e-10)*100)/100}));
 }
 
@@ -44,9 +45,10 @@ export async function adminRows(exam,batch,students) {
 }
 
 export async function sharedRows(exam) {
-  if (!exam.locked || exam.ranksShared === false || !rankable(exam)) return [];
+  if (!visibleBoard(exam)) return [];
   const board = await exam.ref.collection('rankings').doc('published').get({source:'server'});
-  return board.exists ? percentRows(exam,board.data().rows || []) : [];
+  if(!board.exists || !Array.isArray(board.data().rows))return null;
+  return percentRows(exam,board.data().rows);
 }
 
 export function summary(scores) {

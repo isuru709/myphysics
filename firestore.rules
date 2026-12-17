@@ -262,7 +262,8 @@ service cloud.firestore {
           allow create: if marksAccess() && linked(request.resource.data);
         }
         match /rankings/{id} {
-          allow get: if admin() || (learner() && id == 'published' && exam().locked == true);
+          allow get: if admin() || (learner() && id == 'published' && exam().locked == true
+            && exam().get('ranksShared',!('parts' in exam())) == true);
           allow write: if admin();
         }
       }
