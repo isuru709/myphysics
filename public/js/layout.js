@@ -59,6 +59,7 @@ const teacherMenu = [
             { icon: '👥', label: 'Class Roster', path: '/teacher/students' },
             { icon: '📚', label: 'Homework', path: '/teacher/homework' },
             { icon: '📁', label: 'Course Materials', path: '/teacher/materials' },
+            { icon: '🎬', label: 'Video Lessons', path: '/teacher/videos' },
         ]
     },
     {

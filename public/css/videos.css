@@ -1,0 +1,12 @@
+.video-library #video-list {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:16px;align-items:start}
+.video-library .video-card {display:grid;gap:12px;min-width:0;grid-template-columns:minmax(0,1fr)}
+.video-library h2 {font-size:1.12rem;line-height:1.4;overflow-wrap:anywhere}
+.video-card img {width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:10px}
+.video-library textarea {min-height:100px;resize:vertical}
+.video-library .btn {min-height:44px}
+dialog.lesson-player {width:min(960px,96vw);max-width:100%;max-height:95dvh;margin:auto;border:1px solid #394966;border-radius:14px;background:#101a2e;color:white;padding:clamp(8px,2vw,20px);overflow:auto}
+.lesson-player::backdrop {background:rgb(3 8 20 / .85)}
+.lesson-player h2 {flex:1;min-width:0}
+.lesson-player .screen>* {display:block;border:0;width:100%;aspect-ratio:16/9;min-height:200px;max-height:65dvh;background:black;margin-top:12px}
+.lesson-player p {font-size:.9rem;color:#c9d7ef;line-height:1.5;margin:12px 0}
+@media(max-width:600px){.video-library input,.video-library select,.video-library textarea {font-size:16px}.video-library .lesson-actions>.btn {flex:1 1 auto}}

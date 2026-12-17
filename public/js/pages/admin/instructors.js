@@ -21,10 +21,10 @@ export async function renderAdminInstructors(container) {
     <div class="table-container">
       <table class="data-table">
         <thead>
-          <tr><th>Name</th><th>Email</th><th>Marks Access</th><th>Assigned batches</th><th>Joined</th><th>Actions</th></tr>
+          <tr><th>Name</th><th>Email</th><th>Marks Access</th><th>Post videos</th><th>Assigned batches</th><th>Joined</th><th>Actions</th></tr>
         </thead>
         <tbody id="teachers-tbody">
-          <tr><td colspan="6" style="text-align:center;padding:2rem;"><div class="skeleton skeleton-text" style="width:200px;margin:0 auto;"></div></td></tr>
+          <tr><td colspan="7" style="text-align:center;padding:2rem;"><div class="skeleton skeleton-text" style="width:200px;margin:0 auto;"></div></td></tr>
         </tbody>
       </table>
     </div>
@@ -44,7 +44,7 @@ export async function renderAdminInstructors(container) {
     } catch (err) {
       console.error('Instructors load error:', err);
       const isPermission = err.message?.includes('permission');
-      renderMarkup(document.getElementById('teachers-tbody'), `<tr><td colspan="6"><div style="padding:2rem;text-align:center;">
+      renderMarkup(document.getElementById('teachers-tbody'), `<tr><td colspan="7"><div style="padding:2rem;text-align:center;">
               <div style="font-size:2rem;margin-bottom:0.5rem;">${isPermission ? '🔒' : '❌'}</div>
               <div style="font-size:var(--fs-sm);color:var(--error-400);font-weight:600;">${isPermission ? 'Firestore Permission Denied' : 'Failed to load data'}</div>
               ${isPermission ? '<p style="font-size:var(--fs-xs);color:var(--neutral-400);margin-top:0.5rem;">Access Denied. Ensure your session is valid.</p>' : ''}
@@ -55,7 +55,7 @@ export async function renderAdminInstructors(container) {
   function renderTable() {
     const tbody = document.getElementById('teachers-tbody');
     if (teachers.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><div class="empty-state-icon">👨‍🏫</div><div class="empty-state-title">No instructors yet</div><div class="empty-state-text">Click "+ Add Instructor" to register one</div></div></td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="7"><div class="empty-state"><div class="empty-state-icon">👨‍🏫</div><div class="empty-state-title">No instructors yet</div><div class="empty-state-text">Click "+ Add Instructor" to register one</div></div></td></tr>`;
       return;
     }
     renderMarkup(tbody, teachers.map(t => `
@@ -68,6 +68,11 @@ export async function renderAdminInstructors(container) {
         <td>
           <button class="btn btn-sm ${t.canEditMarks ? 'btn-success' : 'btn-secondary'} toggle-marks" data-uid="${t.uid}" data-can-edit="${!!t.canEditMarks}">
             ${t.canEditMarks ? '✅ Yes' : '❌ No'}
+          </button>
+        </td>
+        <td>
+          <button class="btn btn-sm ${(t.canPostVideos === true) ? 'btn-success' : 'btn-secondary'} toggle-videos" data-uid="${t.uid}" data-can-edit="${!!(t.canPostVideos === true)}">
+            ${(t.canPostVideos === true) ? '✅ Yes' : '❌ No'}
           </button>
         </td>
         <td>
@@ -127,17 +132,19 @@ export async function renderAdminInstructors(container) {
       });
     });
 
-    tbody.querySelectorAll('.toggle-marks').forEach(btn => {
+    tbody.querySelectorAll('.toggle-marks, .toggle-videos').forEach(btn => {
+      const video = btn.classList.contains('toggle-videos');
+      const permission = video ? 'canPostVideos' : 'canEditMarks';
       btn.addEventListener('click', async () => {
         const uid = btn.dataset.uid;
         const current = btn.dataset.canEdit === 'true';
         btn.disabled = true;
         btn.innerHTML = '<span class="spinner"></span>';
         try {
-          await db.collection('users').doc(uid).update({ canEditMarks: !current });
-          showToast(`Marks access ${!current ? 'granted' : 'revoked'}`, 'success');
+          await db.collection('users').doc(uid).update({ [permission]: !current });
+          showToast(`${video ? 'Video publishing' : 'Marks access'} ${!current ? 'granted' : 'revoked'}`, 'success');
           const t = teachers.find(x => x.uid === uid);
-          if (t) t.canEditMarks = !current;
+          if (t) t[permission] = !current;
           renderTable();
         } catch (err) {
           showToast('Failed to update: ' + err.message, 'error');

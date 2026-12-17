@@ -99,6 +99,7 @@ router.addRoute('/teacher/dashboard', (p) => renderPage(renderTeacherDashboard, 
 router.addRoute('/teacher/students', (p) => renderPage(renderTeacherStudents, p));
 router.addRoute('/teacher/doubts', (p) => renderPage(renderTeacherDoubts, p));
 router.addRoute('/teacher/homework', (p) => renderPage(renderTeacherHomework, p));
+router.addRoute('/teacher/videos', (p) => renderPage(renderAdminVideos, p));
 router.addRoute('/teacher/materials', (p) => renderPage(renderMaterialsManage, p));
 
 // Student routes

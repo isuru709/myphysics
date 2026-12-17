@@ -52,7 +52,7 @@ function watchAccess(user, profile) {
         if (!snap.exists) return end();
         const next = snap.data();
         try { sessionRole(next, user.emailVerified); } catch { return end(); }
-        if (JSON.stringify(next.assignedBatches) !== JSON.stringify(profile.assignedBatches) || ['role','status','alYear','canEditMarks'].some(k => next[k] !== profile[k])) {
+        if (JSON.stringify(next.assignedBatches) !== JSON.stringify(profile.assignedBatches) || ['role','status','alYear','canEditMarks','canPostVideos'].some(k => next[k] !== profile[k])) {
             stopWatching();
             document.getElementById('app')?.replaceChildren();
             history.replaceState({}, '', location.pathname + '#/login');
