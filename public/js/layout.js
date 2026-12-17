@@ -129,10 +129,10 @@ export function renderSidebar() {
         menuHTML += `<div class="nav-section">
       <div class="nav-section-title">${section.section}</div>
       ${section.items.map(item => `
-        <div class="nav-item ${currentPath === item.path ? 'active' : ''}" data-path="${item.path}">
+        <button type="button" aria-label="${item.label}" class="nav-item ${currentPath === item.path ? 'active' : ''}" data-path="${item.path}">
           <span class="nav-icon">${item.icon}</span>
           <span class="nav-text">${item.label}</span>
-        </div>
+        </button>
       `).join('')}
     </div>`;
     });
@@ -144,8 +144,9 @@ export function renderSidebar() {
       <div class="sidebar-header">
         <div class="sidebar-logo">⚛️</div>
         <span class="sidebar-brand">My Physics</span>
+        <button type="button" id="drawer-close" aria-label="Close navigation">✕</button>
       </div>
-      <nav class="sidebar-nav">${menuHTML}</nav>
+      <nav class="sidebar-nav" aria-label="Main navigation">${menuHTML}</nav>
       <div class="sidebar-footer">
         <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;padding:0 4px;">
           <div class="user-avatar" style="width:32px;height:32px;font-size:0.7rem;">
@@ -177,7 +178,7 @@ export function renderTopbar(title = '') {
     const batchSelector = (role === 'admin' || role === 'sub-teacher' || role === 'instructor') ? `
     <div class="batch-selector">
       <span>📅 A/L Year:</span>
-      <select id="batch-selector">
+      <select id="batch-selector" aria-label="A/L year">
         <option value="${batch}" selected>${batch}</option>
       </select>
     </div>
@@ -186,7 +187,7 @@ export function renderTopbar(title = '') {
     return `
     <header class="topbar ${collapsed ? 'expanded' : ''}" id="topbar">
       <div class="topbar-left">
-        <button class="mobile-menu-btn" id="mobile-menu-btn">☰</button>
+        <button class="mobile-menu-btn" id="mobile-menu-btn" aria-expanded="false" aria-label="Open navigation" aria-controls="sidebar">☰</button>
         <h2 class="topbar-title">${title}</h2>
       </div>
       <div class="topbar-right">
@@ -206,15 +207,40 @@ export function renderDashboardLayout(title, content) {
   `;
 }
 
+let stopDrawerWatch;
 export function attachLayoutListeners() {
-    // Sidebar navigation
-    document.querySelectorAll('.nav-item').forEach(item => {
-        item.addEventListener('click', () => {
+    const drawer = document.getElementById('sidebar');
+    const backdrop = document.getElementById('sidebar-backdrop');
+    const opener = document.getElementById('mobile-menu-btn');
+    const closer = document.getElementById('drawer-close');
+    const main = document.querySelector('.main-content');
+    const bar = document.getElementById('topbar');
+    function setDrawer(open, restore = false) {
+        drawer.classList.toggle('mobile-open',open);
+        backdrop.classList.toggle('visible',open);
+        opener.setAttribute('aria-expanded',String(open));
+        main.inert = bar.inert = open;
+        if (open) closer.focus({preventScroll:true});
+        else if (restore) opener.focus({preventScroll:true});
+    }
+    opener.onclick = () => setDrawer(true);
+    closer.onclick = backdrop.onclick = () => setDrawer(false,true);
+    drawer.onkeydown = event => {
+        if (event.key === 'Escape' && drawer.classList.contains('mobile-open')) setDrawer(false,true);
+    };
+    // Replace the previous page's media listener on every route.
+    if (window.matchMedia) {
+        const media = window.matchMedia('(max-width: 1024px)');
+        stopDrawerWatch?.();
+        const reset = () => setDrawer(false);
+        media.addEventListener?.('change',reset);
+        stopDrawerWatch = () => media.removeEventListener?.('change',reset);
+    }
+    drawer.querySelectorAll('.nav-item').forEach(item => {
+        item.onclick = () => {
+            setDrawer(false);
             router.navigate(item.dataset.path);
-            // Close mobile sidebar
-            document.getElementById('sidebar')?.classList.remove('mobile-open');
-            document.getElementById('sidebar-backdrop')?.classList.remove('visible');
-        });
+        };
     });
 
     // Sidebar toggle
@@ -226,23 +252,6 @@ export function attachLayoutListeners() {
             document.getElementById('sidebar')?.classList.toggle('collapsed', collapsed);
             document.getElementById('topbar')?.classList.toggle('expanded', collapsed);
             document.querySelector('.main-content')?.classList.toggle('expanded', collapsed);
-        });
-    }
-
-    // Mobile menu
-    const mobileBtn = document.getElementById('mobile-menu-btn');
-    if (mobileBtn) {
-        mobileBtn.addEventListener('click', () => {
-            document.getElementById('sidebar')?.classList.add('mobile-open');
-            document.getElementById('sidebar-backdrop')?.classList.add('visible');
-        });
-    }
-
-    const backdrop = document.getElementById('sidebar-backdrop');
-    if (backdrop) {
-        backdrop.addEventListener('click', () => {
-            document.getElementById('sidebar')?.classList.remove('mobile-open');
-            backdrop.classList.remove('visible');
         });
     }
 
@@ -267,8 +276,7 @@ export function attachLayoutListeners() {
     const sidebarSwitchBtn = document.getElementById('sidebar-switch-batch');
     if (sidebarSwitchBtn) {
         sidebarSwitchBtn.addEventListener('click', () => {
-            document.getElementById('sidebar')?.classList.remove('mobile-open');
-            document.getElementById('sidebar-backdrop')?.classList.remove('visible');
+            setDrawer(false);
             router.navigate('/batch-select');
         });
     }

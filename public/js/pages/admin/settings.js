@@ -21,7 +21,7 @@ export async function renderAdminSettings(container) {
       </div>
     </div>
 
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(400px,1fr));gap:1.5rem;">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:1.5rem;">
       <!-- Change Email -->
       <div class="card">
         <h4 style="margin-bottom:1rem;">📧 Change Email</h4>

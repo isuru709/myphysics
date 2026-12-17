@@ -1,3 +1,4 @@
+import { loadWorkbook } from '../../services/workbook.js';
 import { combine, gradeSheet, answerHeaders, validatePart } from '../../services/physics.js';
 import { renderMarkup } from '../../services/render.js';
 import { approvedStudents } from '../../services/roster.js';
@@ -123,7 +124,7 @@ function renderWorkspaceContent() {
          <p style="font-size:var(--fs-sm);color:var(--neutral-400);margin-bottom:1rem;">
             Headers required: <code>${getExpectedHeaders().join(', ')}</code>
          </p>
-         <div style="display:flex;gap:8px;margin-bottom:1rem;">
+         <div class="template-actions" style="display:flex;gap:8px;margin-bottom:1rem;">
             <button class="btn btn-secondary btn-sm" id="btn-download-tpl">Download Template (XLSX)</button>
             <button class="btn btn-secondary btn-sm" id="btn-download-csv">Download Template (CSV)</button>
          </div>
@@ -145,15 +146,16 @@ function renderWorkspaceContent() {
           </details>` : ''}
          <div class="file-dropzone" id="import-dropzone">
             <div class="file-dropzone-icon">📊</div>
-            <div class="file-dropzone-text">Drop your XLSX/CSV file here or click to browse</div>
+            <div class="file-dropzone-text">Tap to choose a CSV or Excel file, or drop it here</div>
          </div>
          <input type="file" id="import-file" accept=".xlsx,.xls,.csv" style="display:none" />
       </div>
-      <div class="card" style="max-height:600px;overflow-y:auto;">
+      <div class="card review-marks" style="max-height:600px;overflow-y:auto;">
          <h4 style="margin-bottom:1rem;">📝 Manual Corrections & Review</h4>
          <p style="font-size:var(--fs-sm);color:var(--neutral-400);margin-bottom:1rem;">
             Existing records for ${currentPartId.toUpperCase()}.
          </p>
+         <div class="table-container" tabindex="0" aria-label="Scrollable class marks">
          <table class="data-table" style="font-size:12px;">
             <thead><tr>
                <th>Index</th><th>Name</th>
@@ -178,6 +180,7 @@ function renderWorkspaceContent() {
                }).join('')}
             </tbody>
          </table>
+         </div>
       </div>
     </div>
     
@@ -223,13 +226,13 @@ function renderWorkspaceContent() {
   });
 }
 
-function downloadTemplate(isCsv) {
+async function downloadTemplate(isCsv) {
   try {
     const data = templateRows(getExpectedHeaders(), roster);
     const name = String(testDoc.name || 'exam').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 90)
       + '_' + currentPartId + '_template';
     if (isCsv) return downloadCsv(data, name);
-    if (!window.XLSX) throw new Error('Excel support unavailable. Choose CSV instead.');
+    const XLSX = await loadWorkbook();
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(data), 'Marks');
     XLSX.writeFile(wb, name + '.xlsx');
@@ -264,7 +267,8 @@ async function parseFile(file) {
       let raw;
       if (csv) raw = parseCsv(input);
       else {
-        if (!window.XLSX) throw new Error('Excel support unavailable. Choose CSV instead.');
+        const XLSX = await loadWorkbook();
+        if (!button.isConnected || version !== readVersion) return;
         const wb = XLSX.read(input, { type: 'array' });
         raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
       }
@@ -525,7 +529,7 @@ function showEditModal(studentUid) {
                 <option value="scored" ${v && v.status==='scored'?'selected':''}>Scored</option>
                 <option value="absent" ${v && v.status==='absent'?'selected':''}>Absent</option>
              </select>
-             <input type="number" step="0.1" class="form-input mark-val" data-field="${f}" value="${v && v.status==='scored'?v.mark:''}" placeholder="Mark" ${(!v || v.status!=='scored')?'disabled':''} />
+             <input type="number" inputmode="decimal" step="0.1" class="form-input mark-val" data-field="${f}" value="${v && v.status==='scored'?v.mark:''}" placeholder="Mark" ${(!v || v.status!=='scored')?'disabled':''} />
           </div>
         </div>
       `;

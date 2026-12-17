@@ -1,3 +1,4 @@
+import { loadWorkbook } from '../../services/workbook.js';
 import { scoringVersion, hasScoring } from '../../services/scoring.js';
 import { validatePlan } from '../../services/physics.js';
 import { publishPhysics } from '../../services/publish.js';
@@ -99,7 +100,7 @@ export async function renderAdminTests(container) {
             Created ${formatDate(t.createdAt)} · ${t.engine === 3 && !t.locked ? (t.reviewToken ? 'Checking results · retry Publish to resume' : 'Draft') : (t.marksCount || 0) + ' marks entered'}
           </p>
         </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <div class="test-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-secondary btn-sm download-template" data-id="${t.id}" data-name="${display(t.name)}">${t.parts ? 'Choose part & template' : '⬇️ Template (XLSX)'}</button>
           <button class="btn btn-primary btn-sm upload-marks" data-id="${t.id}" data-name="${display(t.name)}">⬆️ Upload Marks</button>
           ${isAdmin && !t.locked && (!t.parts || hasScoring(t)) ? '<label><input type="checkbox" class="include-ranks"> Share batch leaderboard (alias, score, district, stream)</label>' : ''}
@@ -107,7 +108,7 @@ export async function renderAdminTests(container) {
             ${t.locked ? '🔒 Hide' : '🔓 Publish'}
           </button>
           <button class="btn btn-ghost btn-sm view-marks-btn" data-id="${t.id}" data-name="${display(t.name)}">👁️ Marks</button>
-          <button class="btn btn-ghost btn-sm delete-test" data-id="${t.id}">🗑️</button>
+          <button class="btn btn-ghost btn-sm delete-test" data-id="${t.id}">🗑️ Delete test</button>
         </div>
       </div>
     `).join(''));
@@ -131,14 +132,18 @@ export async function renderAdminTests(container) {
     }
     // Download template
     el.querySelectorAll('.download-template').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const test = tests.find(t => t.id === btn.dataset.id);
         if (test?.parts) {
           window.location.hash = '#/admin/exam-import?testId=' + encodeURIComponent(test.id);
           return;
         }
-        if (!window.XLSX) return showToast('Excel support unavailable. Reload and try again.', 'error');
-        downloadTemplate(btn.dataset.name);
+        btn.disabled = true;
+        try {
+          const XLSX = await loadWorkbook();
+          if (btn.isConnected) downloadTemplate(btn.dataset.name, XLSX);
+        } catch (err) { showToast(err.message,'error'); }
+        finally { btn.disabled = false; }
       });
     });
 
@@ -216,7 +221,7 @@ export async function renderAdminTests(container) {
   }
 
   // Download Excel template with student_ID column
-  function downloadTemplate(testName) {
+  function downloadTemplate(testName,XLSX) {
     if (students.length === 0) { showToast('No approved students in this batch', 'warning'); return; }
     const data = [['student_ID', 'Marks'], ...students.map(s => [s.registrationNo, ''])];
     const ws = XLSX.utils.aoa_to_sheet(data);
@@ -285,11 +290,18 @@ export async function renderAdminTests(container) {
     dropzone.ondrop = (e) => { e.preventDefault(); dropzone.classList.remove('dragover'); parseFile(e.dataTransfer.files[0]); };
     fileInput.onchange = (e) => parseFile(e.target.files[0]);
 
+    let sequence = 0;
     function parseFile(file) {
       if (!file) return;
+      const request = ++sequence;
+      parsedData = [];
+      document.getElementById("confirm-upload").disabled = true;
+      document.getElementById("marks-preview-table").replaceChildren();
       const reader = new FileReader();
-      reader.onload = (e) => {
+      reader.onload = async (e) => {
         try {
+          const XLSX = await loadWorkbook();
+          if (!dropzone.isConnected || request !== sequence) return;
           const wb = XLSX.read(e.target.result, { type: 'array' });
           const ws = wb.Sheets[wb.SheetNames[0]];
           const raw = XLSX.utils.sheet_to_json(ws, { header: 1 });
