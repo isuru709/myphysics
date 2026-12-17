@@ -1,0 +1,62 @@
+# Physics Class LMS - Sri Lankan A/L Platform
+
+## Phase 1: Project Setup & Foundation
+- [ ] Initialize Vite + React project
+- [ ] Set up Firebase (Auth, Firestore, Storage, Hosting)
+- [ ] Create design system (colors, typography, spacing, animations)
+- [ ] Build core layout components (Sidebar, Topbar, PageWrapper)
+
+## Phase 2: Authentication & User Management
+- [ ] Landing page with login form
+- [ ] Firebase Auth integration (email/password)
+- [ ] Role-based routing (Admin, Sub-teacher, Student)
+- [ ] Student registration form with all required fields
+- [ ] Admin approval workflow for student registrations
+- [ ] Admin sub-teacher registration
+- [ ] Batch (A/L Year) selection gate after login
+
+## Phase 3: Admin Dashboard
+- [ ] Dashboard overview page with stats
+- [ ] Student management (view, approve, edit, delete)
+- [ ] Sub-teacher management (register, view, remove)
+- [ ] Batch management UI
+
+## Phase 4: Assessment & Ranking Engine
+- [ ] Test category management (Main, Mock, Unit Paper, Full Paper)
+- [ ] Test creation workflow
+- [ ] Mark sheet export (CSV template generation)
+- [ ] Mark entry/upload system
+- [ ] Lock/Unlock test results
+- [ ] Ranking logic with dynamic filters (Category, District, Stream)
+- [ ] Cumulative Average vs Single Test ranking toggle
+- [ ] "Swing Bar" animated leaderboard (Top 3)
+
+## Phase 5: Homework Tracking System
+- [ ] Admin: Create homework + set reminder notices
+- [ ] Teacher: Search student, mark complete, rate (1-5 stars)
+- [ ] Student: View completion history, ratings, reminders
+
+## Phase 6: Content Modules
+- [ ] Video lessons with secure player (HLS-based)
+- [ ] Article board (Admin CRUD, Student read-only)
+- [ ] Contact board (static WhatsApp/hotline info)
+
+## Phase 7: Doubt Resolution (Q&A) System
+- [ ] Student: Submit doubt with text/image
+- [ ] Instructor inbox (view, reply with text/image, mark resolved)
+- [ ] Admin: View all Q&A threads
+
+## Phase 8: Student Dashboard
+- [ ] Student profile view
+- [ ] My marks & rankings view
+- [ ] Leaderboard page with filters
+- [ ] Video lessons page
+- [ ] Articles page
+- [ ] Homework status page
+- [ ] Q&A submission page
+
+## Phase 9: Polish & Deploy
+- [ ] Responsive design verification
+- [ ] Performance optimization
+- [ ] Firebase hosting deployment
+- [ ] Final testing across all roles

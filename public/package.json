@@ -1,0 +1,13 @@
+{
+  "name": "physics-lms",
+  "version": "1.0.0",
+  "description": "Sri Lankan A/L Physics Class Management System",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "vite": "^6.2.1"
+  }
+}

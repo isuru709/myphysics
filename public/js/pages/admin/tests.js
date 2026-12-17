@@ -1,0 +1,556 @@
+// ================================================
+// Admin - Tests & Marks Management - Physics LMS
+// ================================================
+import { db } from '../../firebase-config.js';
+import { store } from '../../store.js';
+import { renderDashboardLayout, attachLayoutListeners } from '../../layout.js';
+import { showToast, confirmDialog, formatDate } from '../../utils.js';
+import { ExamService } from '../../services/exam-service.js';
+
+let CATEGORIES = [];
+
+export async function renderAdminTests(container) {
+  const batch = store.get('selectedBatch');
+  
+  CATEGORIES = await ExamService.getAllExamTypes();
+  let currentCategory = CATEGORIES.length > 0 ? CATEGORIES[0].id : '';
+
+  container.innerHTML = renderDashboardLayout('Tests & Marks', `
+    <div class="page-header">
+      <div>
+        <h1>📝 Tests & Marks</h1>
+        <p class="page-header-subtitle">A/L ${batch} Batch — Manage tests and upload marks</p>
+      </div>
+      <button class="btn btn-primary" id="create-test-btn">+ Create Test</button>
+    </div>
+    <div class="tabs mb-6" id="category-tabs" style="overflow-x: auto; white-space: nowrap;">
+      ${CATEGORIES.map((c, i) => `<button class="tab ${i === 0 ? 'active' : ''}" data-cat="${c.id}">${c.name} ${c.active ? '' : '(Inactive)'}</button>`).join('')}
+    </div>
+    <div id="tests-list">
+      <div class="skeleton skeleton-card mb-4"></div>
+    </div>
+    <div id="test-modal-container"></div>
+  `);
+  attachLayoutListeners();
+
+  let tests = [];
+  let students = [];
+
+  // Load students for mark sheet
+  async function loadStudents() {
+    try {
+      const snap = await db.collection('users')
+        .where('role', '==', 'student').where('alYear', '==', batch).get();
+      students = snap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(s => s.status === 'approved');
+    } catch (err) {
+      console.error('Load students error:', err);
+    }
+  }
+
+  async function loadTests() {
+    try {
+      // Fetch all tests for batch, filter/sort client-side to avoid composite index
+      const snap = await db.collection('batches').doc(batch).collection('tests').get();
+      const allTests = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      tests = allTests
+        .filter(t => t.typeId === currentCategory || t.category === currentCategory)
+        .sort((a, b) => {
+          const ta = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
+          const tb = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
+          return tb - ta;
+        });
+      renderTests();
+    } catch (err) {
+      console.error('Load tests error:', err);
+      const isPermission = err.message?.includes('permission');
+      document.getElementById('tests-list').innerHTML = `<div style="padding:2rem;text-align:center;">
+              <div style="font-size:2rem;margin-bottom:0.5rem;">${isPermission ? '🔒' : '❌'}</div>
+              <div style="font-size:var(--fs-sm);color:var(--error-400);font-weight:600;">${isPermission ? 'Firestore Permission Denied' : 'Failed to load tests'}</div>
+              ${isPermission ? '<p style="font-size:var(--fs-xs);color:var(--neutral-400);margin-top:0.5rem;">Access Denied. Ensure your session is valid.</p>' : ''}
+            </div>`;
+    }
+  }
+
+  function renderTests() {
+    const el = document.getElementById('tests-list');
+    if (tests.length === 0) {
+      el.innerHTML = `<div class="empty-state"><div class="empty-state-icon">📝</div><div class="empty-state-title">No tests in this category</div><div class="empty-state-text">Create a test to get started</div></div>`;
+      return;
+    }
+    el.innerHTML = tests.map(t => `
+      <div class="card mb-4" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem;">
+        <div>
+          <h4 style="display:flex;align-items:center;gap:8px;">
+            ${t.name}
+            ${t.locked ? '<span class="badge badge-success">✅ Published</span>' : '<span class="badge badge-error">🔒 Hidden</span>'}
+          </h4>
+          <p style="font-size:var(--fs-xs);color:var(--neutral-500);margin-top:4px;">
+            Created ${formatDate(t.createdAt)} · ${t.marksCount || 0} marks entered
+          </p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn btn-secondary btn-sm download-template" data-id="${t.id}" data-name="${t.name}">⬇️ Template</button>
+          <button class="btn btn-primary btn-sm upload-marks" data-id="${t.id}" data-name="${t.name}">⬆️ Upload Marks</button>
+          <button class="btn btn-sm ${t.locked ? 'btn-secondary' : 'btn-success'} toggle-lock" data-id="${t.id}" data-locked="${t.locked}">
+            ${t.locked ? '🔒 Hide' : '🔓 Publish'}
+          </button>
+          <button class="btn btn-ghost btn-sm view-marks-btn" data-id="${t.id}" data-name="${t.name}">👁️ Marks</button>
+          <button class="btn btn-ghost btn-sm delete-test" data-id="${t.id}">🗑️</button>
+        </div>
+      </div>
+    `).join('');
+
+    // Download template
+    el.querySelectorAll('.download-template').forEach(btn => {
+      btn.addEventListener('click', () => downloadTemplate(btn.dataset.name));
+    });
+
+    // Upload marks
+    el.querySelectorAll('.upload-marks').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const t = tests.find(x => x.id === btn.dataset.id);
+        if (t && t.parts) {
+          window.location.hash = `#/admin/exam-import?testId=${t.id}`;
+        } else {
+          showUploadModal(btn.dataset.id, btn.dataset.name);
+        }
+      });
+    });
+
+    // Toggle lock
+    el.querySelectorAll('.toggle-lock').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const locked = btn.dataset.locked === 'true';
+        await db.collection('batches').doc(batch).collection('tests').doc(btn.dataset.id).update({ locked: !locked });
+        showToast(locked ? 'Results hidden from students' : 'Results published — visible to students!', 'success');
+        loadTests();
+      });
+    });
+
+    // View marks / Exam Analysis
+    el.querySelectorAll('.view-marks-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+         const t = tests.find(x => x.id === btn.dataset.id);
+         if (t && t.parts) {
+            window.location.hash = `#/admin/exam-analysis?testId=${t.id}`;
+         } else {
+            showViewMarksModal(btn.dataset.id, btn.dataset.name);
+         }
+      });
+    });
+
+    // Delete test
+    el.querySelectorAll('.delete-test').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        if (await confirmDialog('Delete this test and all its marks?')) {
+          await db.collection('batches').doc(batch).collection('tests').doc(btn.dataset.id).delete();
+          showToast('Test deleted', 'success');
+          loadTests();
+        }
+      });
+    });
+  }
+
+  // Download Excel template with student_ID column
+  function downloadTemplate(testName) {
+    if (students.length === 0) { showToast('No approved students in this batch', 'warning'); return; }
+    const data = [['student_ID', 'Marks'], ...students.map(s => [s.registrationNo, ''])];
+    const ws = XLSX.utils.aoa_to_sheet(data);
+    ws['!cols'] = [{ wch: 20 }, { wch: 12 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Marks');
+    XLSX.writeFile(wb, `${testName}_marks_template.xlsx`);
+    showToast('Template downloaded', 'success');
+  }
+
+  // Upload marks modal
+  function showUploadModal(testId, testName) {
+    const mc = document.getElementById('test-modal-container');
+    mc.innerHTML = `
+      <div class="modal-overlay" id="upload-overlay">
+        <div class="modal modal-lg">
+          <div class="modal-header">
+            <h3>Upload Marks — ${testName}</h3>
+            <button class="modal-close" id="close-upload">✕</button>
+          </div>
+          <div class="modal-body">
+            <p style="font-size:var(--fs-sm);color:var(--neutral-400);margin-bottom:1rem;">
+              Upload a 2-column Excel file: <strong>student_ID</strong> and <strong>Marks</strong>.
+              Download the template first to get the correct student IDs.
+            </p>
+            <div class="file-dropzone" id="marks-dropzone">
+              <div class="file-dropzone-icon">📊</div>
+              <div class="file-dropzone-text">Drop your Excel file here or click to browse</div>
+              <div class="file-dropzone-hint">.xlsx or .xls files only</div>
+            </div>
+            <input type="file" id="marks-file" accept=".xlsx,.xls" style="display:none" />
+            <div id="marks-preview" style="display:none;margin-top:1rem;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
+                <h4>Preview</h4>
+                <div id="marks-summary" style="font-size:var(--fs-sm);"></div>
+              </div>
+              <div class="table-container" style="max-height:300px;overflow-y:auto;">
+                <table class="data-table" id="marks-preview-table"></table>
+              </div>
+            </div>
+            <div id="upload-progress" style="display:none;margin-top:1rem;">
+              <p style="font-size:var(--fs-sm);color:var(--neutral-300);margin-bottom:0.5rem;">Saving marks...</p>
+              <div class="progress-bar"><div class="progress-fill" id="progress-fill" style="width:0%"></div></div>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-secondary" id="cancel-upload">Cancel</button>
+            <button class="btn btn-primary" id="confirm-upload" disabled>Confirm & Save</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const closeModal = () => mc.innerHTML = '';
+    document.getElementById('close-upload').onclick = closeModal;
+    document.getElementById('cancel-upload').onclick = closeModal;
+    document.getElementById('upload-overlay').onclick = (e) => { if (e.target === e.currentTarget) closeModal(); };
+
+    const dropzone = document.getElementById('marks-dropzone');
+    const fileInput = document.getElementById('marks-file');
+    let parsedData = [];
+
+    dropzone.onclick = () => fileInput.click();
+    dropzone.ondragover = (e) => { e.preventDefault(); dropzone.classList.add('dragover'); };
+    dropzone.ondragleave = () => dropzone.classList.remove('dragover');
+    dropzone.ondrop = (e) => { e.preventDefault(); dropzone.classList.remove('dragover'); parseFile(e.dataTransfer.files[0]); };
+    fileInput.onchange = (e) => parseFile(e.target.files[0]);
+
+    function parseFile(file) {
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const wb = XLSX.read(e.target.result, { type: 'array' });
+          const ws = wb.Sheets[wb.SheetNames[0]];
+          const raw = XLSX.utils.sheet_to_json(ws, { header: 1 });
+
+          // Skip header row
+          const rows = raw.slice(1).filter(r => r[0]);
+          const studentMap = {};
+          students.forEach(s => { studentMap[s.registrationNo] = s; });
+
+          parsedData = rows.map(r => {
+            const id = String(r[0]).trim();
+            const marks = parseFloat(r[1]);
+            const found = studentMap[id];
+            const valid = found && !isNaN(marks);
+            return { studentId: id, marks: isNaN(marks) ? null : marks, valid, studentUid: found?.uid, studentName: found?.fullName };
+          });
+
+          // Show preview
+          dropzone.style.display = 'none';
+          const previewEl = document.getElementById('marks-preview');
+          previewEl.style.display = 'block';
+
+          const validCount = parsedData.filter(d => d.valid).length;
+          const errorCount = parsedData.filter(d => !d.valid).length;
+          document.getElementById('marks-summary').innerHTML = `
+            <span class="badge badge-success">${validCount} valid</span>
+            ${errorCount > 0 ? `<span class="badge badge-error" style="margin-left:4px;">${errorCount} errors</span>` : ''}
+          `;
+
+          document.getElementById('marks-preview-table').innerHTML = `
+            <thead><tr><th>Student ID</th><th>Name</th><th>Marks</th><th>Status</th></tr></thead>
+            <tbody>
+              ${parsedData.map(d => `
+                <tr style="${d.valid ? '' : 'background:var(--error-bg);'}">
+                  <td style="font-family:monospace;">${d.studentId}</td>
+                  <td>${d.studentName || '<span style="color:var(--error-400);">Unknown ID</span>'}</td>
+                  <td>${d.marks !== null ? d.marks : '<span style="color:var(--error-400);">Invalid</span>'}</td>
+                  <td>${d.valid ? '<span class="badge badge-success">✓</span>' : '<span class="badge badge-error">✕</span>'}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          `;
+
+          document.getElementById('confirm-upload').disabled = validCount === 0;
+        } catch (err) {
+          showToast('Failed to parse Excel file: ' + err.message, 'error');
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    // Confirm & save marks
+    document.getElementById('confirm-upload').addEventListener('click', async () => {
+      const validData = parsedData.filter(d => d.valid);
+      if (validData.length === 0) return;
+
+      const btn = document.getElementById('confirm-upload');
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span> Saving...';
+      document.getElementById('upload-progress').style.display = 'block';
+      const progressFill = document.getElementById('progress-fill');
+
+      try {
+        // Batch write marks
+        const batchSize = 500;
+        let saved = 0;
+        for (let i = 0; i < validData.length; i += batchSize) {
+          const chunk = validData.slice(i, i + batchSize);
+          const writeBatch = db.batch();
+          chunk.forEach(d => {
+            const ref = db.collection('batches').doc(batch).collection('tests').doc(testId).collection('marks').doc(d.studentUid);
+            writeBatch.set(ref, { studentId: d.studentId, marks: d.marks, studentName: d.studentName });
+          });
+          await writeBatch.commit();
+          saved += chunk.length;
+          progressFill.style.width = `${(saved / validData.length) * 100}%`;
+        }
+
+        // Update marks count and ensure results stay hidden until admin publishes
+        await db.collection('batches').doc(batch).collection('tests').doc(testId).update({ marksCount: validData.length, locked: false });
+
+        showToast(`${saved} marks saved successfully!`, 'success');
+        closeModal();
+        loadTests();
+      } catch (err) {
+        showToast('Failed to save marks: ' + err.message, 'error');
+        btn.disabled = false;
+        btn.textContent = 'Confirm & Save';
+      }
+    });
+  }
+
+  // View marks modal
+  async function showViewMarksModal(testId, testName) {
+    const mc = document.getElementById('test-modal-container');
+    mc.innerHTML = `
+      <div class="modal-overlay" id="view-marks-overlay">
+        <div class="modal modal-lg">
+          <div class="modal-header">
+            <h3>Marks — ${testName}</h3>
+            <button class="modal-close" id="close-view-marks">✕</button>
+          </div>
+          <div class="modal-body">
+            <div class="table-container" style="max-height:400px;overflow-y:auto;">
+              <table class="data-table">
+                <thead><tr><th>#</th><th>Student ID</th><th>Name</th><th>Marks</th></tr></thead>
+                <tbody id="view-marks-tbody"><tr><td colspan="4" style="text-align:center;padding:2rem;">Loading...</td></tr></tbody>
+              </table>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-secondary" id="close-view-marks-2">Close</button>
+          </div>
+        </div>
+      </div>
+    `;
+    const closeModal = () => mc.innerHTML = '';
+    document.getElementById('close-view-marks').onclick = closeModal;
+    document.getElementById('close-view-marks-2').onclick = closeModal;
+    document.getElementById('view-marks-overlay').onclick = (e) => { if (e.target === e.currentTarget) closeModal(); };
+
+    const snap = await db.collection('batches').doc(batch).collection('tests').doc(testId).collection('marks').get();
+    const marks = snap.docs.map(d => d.data()).sort((a, b) => (b.marks || 0) - (a.marks || 0));
+    document.getElementById('view-marks-tbody').innerHTML = marks.length === 0
+      ? '<tr><td colspan="4"><div class="empty-state" style="padding:1rem;"><p class="text-muted">No marks uploaded yet</p></div></td></tr>'
+      : marks.map((m, i) => `
+        <tr>
+          <td>${i + 1}</td>
+          <td style="font-family:monospace;color:var(--cyan-400);">${m.studentId}</td>
+          <td>${m.studentName || '—'}</td>
+          <td style="font-weight:600;color:var(--white);">${m.marks}</td>
+        </tr>
+      `).join('');
+  }
+
+  // Create test modal
+  document.getElementById('create-test-btn').addEventListener('click', () => {
+    const mc = document.getElementById('test-modal-container');
+    const activeCategories = CATEGORIES.filter(c => c.active);
+    
+    mc.innerHTML = `
+      <div class="modal-overlay" id="create-test-overlay">
+        <div class="modal" style="max-width: 600px;">
+          <div class="modal-header">
+            <h3>Create New Test</h3>
+            <button class="modal-close" id="close-create">✕</button>
+          </div>
+          <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
+            <div class="form-group mb-4">
+              <label class="form-label">Exam Type</label>
+              <select class="form-select" id="new-test-category">
+                ${activeCategories.map(c => `<option value="${c.id}" ${c.id === currentCategory ? 'selected' : ''}>${c.name}</option>`).join('')}
+              </select>
+            </div>
+            <div class="form-group mb-4">
+              <label class="form-label">Test Name</label>
+              <input type="text" class="form-input" id="new-test-name" placeholder="e.g., Main Test 01 — Mechanics" required />
+            </div>
+            
+            <h4 style="margin-top: 1.5rem; margin-bottom: 0.5rem; border-bottom: 1px solid var(--neutral-800); padding-bottom: 0.5rem;">Exam Parts</h4>
+            
+            <!-- MCQ -->
+            <div style="margin-bottom: 1rem;">
+              <label style="display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:0.5rem;">
+                <input type="checkbox" id="has-mcq" /> Multiple Choice (MCQ)
+              </label>
+              <div id="mcq-config" style="display:none; padding-left:1.5rem; gap:1rem; align-items:center;">
+                <input type="number" id="mcq-max" class="form-input" placeholder="Max Marks (e.g. 50)" step="0.1" style="width:150px;" />
+              </div>
+            </div>
+
+            <!-- Structured Essay -->
+            <div style="margin-bottom: 1rem;">
+              <label style="display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:0.5rem;">
+                <input type="checkbox" id="has-se" /> Structured Essay
+              </label>
+              <div id="se-config" style="display:none; padding-left:1.5rem; display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;">
+                <input type="number" id="se-q1" class="form-input" placeholder="Q1 Max Marks" step="0.1" />
+                <input type="number" id="se-q2" class="form-input" placeholder="Q2 Max Marks" step="0.1" />
+                <input type="number" id="se-q3" class="form-input" placeholder="Q3 Max Marks" step="0.1" />
+                <input type="number" id="se-q4" class="form-input" placeholder="Q4 Max Marks" step="0.1" />
+              </div>
+            </div>
+
+            <!-- Essay -->
+            <div style="margin-bottom: 1rem;">
+              <label style="display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:0.5rem;">
+                <input type="checkbox" id="has-essay" /> Essay
+              </label>
+              <div id="essay-config" style="display:none; padding-left:1.5rem;">
+                <div style="margin-bottom:0.5rem;">
+                  <label class="form-label" style="font-size:0.8rem;">Questions to select (optional):</label>
+                  <input type="number" id="essay-select" class="form-input" placeholder="e.g. 2" step="1" style="width:120px;" />
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;">
+                  <input type="number" id="essay-q5" class="form-input" placeholder="Q5 Max Marks" step="0.1" />
+                  <input type="number" id="essay-q6" class="form-input" placeholder="Q6 Max Marks" step="0.1" />
+                  <input type="number" id="essay-q7" class="form-input" placeholder="Q7 Max Marks" step="0.1" />
+                  <input type="number" id="essay-q8" class="form-input" placeholder="Q8 Max Marks" step="0.1" />
+                  <input type="number" id="essay-q9a" class="form-input" placeholder="Q9(A) Max Marks" step="0.1" />
+                  <input type="number" id="essay-q9b" class="form-input" placeholder="Q9(B) Max Marks" step="0.1" />
+                  <input type="number" id="essay-q10a" class="form-input" placeholder="Q10(A) Max Marks" step="0.1" />
+                  <input type="number" id="essay-q10b" class="form-input" placeholder="Q10(B) Max Marks" step="0.1" />
+                </div>
+              </div>
+            </div>
+            
+          </div>
+          <div class="modal-footer">
+            <button class="btn btn-secondary" id="cancel-create">Cancel</button>
+            <button class="btn btn-primary" id="save-test">Create Test</button>
+          </div>
+        </div>
+      </div>
+    `;
+    const closeModal = () => mc.innerHTML = '';
+    document.getElementById('close-create').onclick = closeModal;
+    document.getElementById('cancel-create').onclick = closeModal;
+    document.getElementById('create-test-overlay').onclick = (e) => { if (e.target === e.currentTarget) closeModal(); };
+
+    // Toggle parts config
+    document.getElementById('has-mcq').onchange = (e) => {
+      document.getElementById('mcq-config').style.display = e.target.checked ? 'flex' : 'none';
+    };
+    document.getElementById('has-se').onchange = (e) => {
+      document.getElementById('se-config').style.display = e.target.checked ? 'grid' : 'none';
+    };
+    document.getElementById('has-essay').onchange = (e) => {
+      document.getElementById('essay-config').style.display = e.target.checked ? 'block' : 'none';
+    };
+
+    document.getElementById('save-test').addEventListener('click', async () => {
+      const name = document.getElementById('new-test-name').value.trim();
+      const typeId = document.getElementById('new-test-category').value;
+      if (!name) { showToast('Please enter a test name', 'error'); return; }
+
+      const hasMcq = document.getElementById('has-mcq').checked;
+      const hasSe = document.getElementById('has-se').checked;
+      const hasEssay = document.getElementById('has-essay').checked;
+
+      if (!hasMcq && !hasSe && !hasEssay) {
+        showToast('Please select at least one exam part.', 'error');
+        return;
+      }
+
+      const parts = {};
+      const getNum = (id) => {
+        const val = document.getElementById(id).value;
+        if (!val) return null;
+        const num = parseFloat(val);
+        return (isNaN(num) || num <= 0) ? null : num;
+      };
+
+      try {
+        if (hasMcq) {
+          const m = getNum('mcq-max');
+          if (!m) throw new Error('MCQ marks must be a positive number.');
+          parts.mcq = { enabled: true, fields: { mcq_marks: { max: m, compulsory: true } } };
+        }
+        if (hasSe) {
+          const q1 = getNum('se-q1'), q2 = getNum('se-q2'), q3 = getNum('se-q3'), q4 = getNum('se-q4');
+          if (!q1 && !q2 && !q3 && !q4) throw new Error('Structured Essay must have at least one positive question max mark.');
+          parts.se = { enabled: true, fields: {} };
+          if (q1) parts.se.fields.Q1 = { max: q1, compulsory: true };
+          if (q2) parts.se.fields.Q2 = { max: q2, compulsory: true };
+          if (q3) parts.se.fields.Q3 = { max: q3, compulsory: true };
+          if (q4) parts.se.fields.Q4 = { max: q4, compulsory: true };
+        }
+        if (hasEssay) {
+          const selStr = document.getElementById('essay-select').value;
+          const selectionCount = parseInt(selStr, 10) || 0;
+          
+          parts.essay = { enabled: true, selectionCount, fields: {} };
+          const fmap = {
+             'essay-q5': 'Q5', 'essay-q6': 'Q6', 'essay-q7': 'Q7', 'essay-q8': 'Q8',
+             'essay-q9a': 'Q9_A', 'essay-q9b': 'Q9_B', 'essay-q10a': 'Q10_A', 'essay-q10b': 'Q10_B'
+          };
+          let hasAny = false;
+          for (let id in fmap) {
+             const v = getNum(id);
+             if (v) {
+                parts.essay.fields[fmap[id]] = { max: v, compulsory: false };
+                hasAny = true;
+             }
+          }
+          if (!hasAny) throw new Error('Essay must have at least one positive question max mark.');
+        }
+
+        const btn = document.getElementById('save-test');
+        btn.disabled = true;
+        btn.textContent = 'Creating...';
+
+        await db.collection('batches').doc(batch).collection('tests').add({
+          name, 
+          typeId, 
+          locked: false, 
+          marksCount: 0,
+          status: 'unconfirmed',
+          parts,
+          createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+        });
+        showToast('Test created!', 'success');
+        closeModal();
+        currentCategory = typeId;
+        document.querySelectorAll('#category-tabs .tab').forEach(t => { t.classList.toggle('active', t.dataset.cat === typeId); });
+        loadTests();
+      } catch (e) {
+        showToast(e.message, 'error');
+        document.getElementById('save-test').disabled = false;
+        document.getElementById('save-test').textContent = 'Create Test';
+      }
+    });
+  });
+
+  // Category tabs
+  document.querySelectorAll('#category-tabs .tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('#category-tabs .tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      currentCategory = tab.dataset.cat;
+      loadTests();
+    });
+  });
+
+  await loadStudents();
+  await loadTests();
+}
+

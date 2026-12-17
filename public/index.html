@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Sri Lankan A/L Physics Class Management System - Premium Learning Platform" />
+  <title>My Physics | Sri Lankan A/L</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="/css/variables.css" />
+  <link rel="stylesheet" href="/css/global.css" />
+  <link rel="stylesheet" href="/css/components.css" />
+  <link rel="stylesheet" href="/css/animations.css" />
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-storage-compat.js"></script>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+</head>
+
+<body>
+  <div id="app">
+    <div id="loading-screen" class="loading-screen">
+      <div class="loader-container">
+        <div class="loader-orb"></div>
+        <h1 class="loader-title">My Physics</h1>
+        <p class="loader-sub">Sri Lankan A/L Excellence Platform</p>
+      </div>
+    </div>
+  </div>
+  <script>
+    function showStartupError(msg) {
+      var loader = document.getElementById('loading-screen');
+      if (loader && !loader.classList.contains('hidden')) {
+        loader.innerHTML = '<div class="loader-container" style="color:var(--error-400); text-align:center;"><div style="font-size:3rem;margin-bottom:1rem;">⚠️</div><h2 style="margin-bottom:0.5rem;">Startup Error</h2><p style="font-size:0.9rem;color:var(--neutral-400);margin-bottom:1rem;word-wrap:break-word;max-width:80%;margin-left:auto;margin-right:auto;">' + msg + '</p><button onclick="window.location.reload()" style="padding:8px 16px; background:var(--error-400); color:white; border:none; border-radius:4px; cursor:pointer; font-family:var(--font-heading); font-weight:600;">Reload Page</button></div>';
+      }
+    }
+    window.addEventListener('error', function(e) {
+      showStartupError(e.message || 'Application failed to load.');
+    });
+    window.addEventListener('unhandledrejection', function(e) {
+      showStartupError(e.reason ? (e.reason.message || e.reason) : 'Application failed to load.');
+    });
+  </script>
+  <script type="module" src="/js/app.js"></script>
+</body>
+
+</html>

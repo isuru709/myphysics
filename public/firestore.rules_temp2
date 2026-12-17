@@ -1,0 +1,137 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Stage 1 & 2: Access Control Baseline & Stage 2 Data Model
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Helper functions
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    
+    function getUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isApproved() {
+      return isSuperAdmin() || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'approved';
+    }
+    
+    function isNotBanned() {
+      return isSuperAdmin() || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.banned != true;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && (request.auth.token.email == 'myphysicslanka@gmail.com' || getUserRole() == 'admin');
+    }
+
+    // Users Collection
+    match /users/{userId} {
+      allow read: if isSignedIn() && request.auth.uid == userId;
+      allow read: if isSuperAdmin();
+      allow create: if isSignedIn() && request.auth.uid == userId
+                    && (request.resource.data.role in ['student', 'instructor'] || (request.resource.data.role == 'admin' && request.auth.token.email == 'myphysicslanka@gmail.com'))
+                    && request.resource.data.status in ['pending', 'approved']
+                    && (request.resource.data.role == 'student' ? request.resource.data.status == 'pending' : true);
+      allow update: if isSignedIn() && request.auth.uid == userId
+                    && request.resource.data.diff(resource.data).affectedKeys()
+                        .hasOnly(['fullName', 'stream', 'district', 'registrationNo', 'nic', 'school', 'hometown', 'guardianName', 'guardianRelation', 'guardianContact', 'profilePhotoUrl', 'alYear'])
+                    && isNotBanned();
+      allow update, delete: if isSuperAdmin();
+    }
+
+    // Pending Registrations
+    match /pendingRegistrations/{userId} {
+      allow read, write: if isSignedIn() && request.auth.uid == userId;
+      allow read, write: if isSuperAdmin();
+    }
+
+    // Exam Types (Stage 2)
+    match /examTypes/{typeId} {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdmin();
+    }
+
+    // Exam Type Reservations for Uniqueness (Stage 2)
+    match /examTypeReservations/{canonicalName} {
+      allow read: if isSignedIn();
+      allow write: if isSuperAdmin();
+    }
+
+    // Batches and Tests
+    match /batches/{batchId} {
+      allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned());
+      allow write: if isSuperAdmin();
+      
+      // Doubts (Stage 1)
+      match /doubts/{doubtId} {
+        allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned() && 
+                    (getUserRole() in ['instructor', 'sub-teacher'] || resource.data.studentUid == request.auth.uid));
+        allow create: if isSignedIn() && isApproved() && isNotBanned() && request.resource.data.studentUid == request.auth.uid;
+        allow update: if isSuperAdmin() || getUserRole() in ['instructor', 'sub-teacher'];
+        allow delete: if isSuperAdmin();
+        
+        match /replies/{replyId} {
+          allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned() && 
+                      (getUserRole() in ['instructor', 'sub-teacher'] || get(/databases/$(database)/documents/batches/$(batchId)/doubts/$(doubtId)).data.studentUid == request.auth.uid));
+          allow create, update: if isSuperAdmin() || getUserRole() in ['instructor', 'sub-teacher'] || get(/databases/$(database)/documents/batches/$(batchId)/doubts/$(doubtId)).data.studentUid == request.auth.uid;
+          allow delete: if isSuperAdmin();
+        }
+      }
+      
+      // Homework
+      match /homework/{hwId} {
+        allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned());
+        allow write: if isSuperAdmin() || getUserRole() in ['instructor', 'sub-teacher'];
+        
+        match /completions/{studentUid} {
+          allow read: if isSuperAdmin() || getUserRole() in ['instructor', 'sub-teacher'] || (isSignedIn() && isApproved() && isNotBanned() && request.auth.uid == studentUid);
+          allow write: if isSuperAdmin() || getUserRole() in ['instructor', 'sub-teacher'] || (isSignedIn() && isApproved() && isNotBanned() && request.auth.uid == studentUid);
+        }
+      }
+
+      // Videos
+      match /videos/{videoId} {
+        allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned());
+        allow write: if isSuperAdmin();
+      }
+
+      // Articles
+      match /articles/{articleId} {
+        allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned());
+        allow write: if isSuperAdmin();
+      }
+
+      match /tests/{testId} {
+        allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned() && 
+                    (resource.data.locked == false || getUserRole() in ['instructor', 'sub-teacher']));
+        
+        allow write: if isSuperAdmin(); 
+        
+        // Legacy single marks array (Stage 1)
+        match /marks/{studentUid} {
+          allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned() &&
+                      ((studentUid == request.auth.uid && get(/databases/$(database)/documents/batches/$(batchId)/tests/$(testId)).data.locked == false) 
+                       || getUserRole() in ['instructor', 'sub-teacher']));
+          allow write: if isSuperAdmin() || (getUserRole() in ['instructor', 'sub-teacher'] && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.canEditMarks == true);
+        }
+
+        // New parts subcollections (Stage 2)
+        match /parts/{partId}/marks/{studentUid} {
+          allow read: if isSuperAdmin() || (isSignedIn() && isApproved() && isNotBanned() &&
+                      ((studentUid == request.auth.uid && get(/databases/$(database)/documents/batches/$(batchId)/tests/$(testId)).data.locked == false) 
+                       || getUserRole() in ['instructor', 'sub-teacher']));
+          allow write: if isSuperAdmin() || (getUserRole() in ['instructor', 'sub-teacher'] && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.canEditMarks == true);
+        }
+        
+        // Explicit revisions history (Stage 2)
+        match /history/{historyId} {
+          allow read: if isSuperAdmin();
+          allow write: if isSuperAdmin();
+        }
+      }
+    }
+  }
+}
