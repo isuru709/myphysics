@@ -274,8 +274,9 @@ async function parseFile(file) {
       }
 
       const keyInput = document.getElementById('answer-key');
+      let itemStats;
       if (keyInput && raw[0]?.some(h => /^MCQ[0-9]+$/.test(String(h).trim()))) {
-        raw = gradeSheet(raw, testDoc.parts.mcq, keyInput.value);
+        raw = gradeSheet(raw, testDoc.parts.mcq, keyInput.value, stats=>itemStats=stats);
       }
       const headersRow = raw[0] || [];
       const dataRows = raw.slice(1);
@@ -378,14 +379,14 @@ async function parseFile(file) {
       });
       
       if (!processedRows.length && !rowErrors.length) rowErrors.push('No student rows found.');
-      showPreviewErrors([], rowErrors, processedRows);
+      showPreviewErrors([], rowErrors, processedRows,itemStats);
       
     } catch(err) {
       if (button.isConnected && version === readVersion) showPreviewErrors([err.message], [], []);
     }
 }
 
-function showPreviewErrors(globalErrors, rowErrors, data) {
+function showPreviewErrors(globalErrors, rowErrors, data,itemStats) {
   document.getElementById('preview-section').style.display = 'block';
   const errContainer = document.getElementById('preview-errors');
   
@@ -404,6 +405,16 @@ function showPreviewErrors(globalErrors, rowErrors, data) {
          <strong>✅ Validation Passed. ${data.length} rows processed.</strong>
       </div>`);
       
+      if(itemStats?.[0]?.total){
+        const sorted=[...itemStats].sort((a,b)=>a.correct-b.correct);
+        renderMarkup(errContainer,`<details class="card"><summary>MCQ analysis · ${sorted[0].total} attempted sheets</summary>
+          <p>Lowest correct rate first. Blank answers include dashes. Only this file is analysed. Download before importing.</p>
+          <button class="btn btn-secondary" id="mcq-report">Download question CSV</button>
+          ${sorted.map(q=>`<div class="score-bar"><span>Q${q.question}</span><progress value="${q.correct}" max="${q.total}"></progress>
+          <span>${(100*q.correct/q.total).toFixed(1)}% correct · ${q.blank} blank</span></div>`).join('')}</details>`,true);
+        document.getElementById('mcq-report').onclick=()=>downloadCsv([['Question','Sheets','Correct','Wrong','Blank','Correct %'],
+          ...sorted.map(q=>[q.question,q.total,q.correct,q.total-q.correct-q.blank,q.blank,(100*q.correct/q.total).toFixed(2)])],'mcq-analysis');
+      }
       // Build preview table
       const expectedHeaders = getExpectedHeaders().filter(h => h !== 'index_number');
       

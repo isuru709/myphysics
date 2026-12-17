@@ -1,3 +1,4 @@
+import { sections } from './analytics.js';
 import { hasScoring, calculateScore, fullPaper } from './scoring.js';
 import { visibleBoard } from './competition.js';
 import { rankingRows } from './results.js';
@@ -17,16 +18,25 @@ export function percentRows(exam,rows) {
 }
 
 export async function weightedRows(exam,records,batch,students) {
+  return buildRows(exam,records,batch,students,false);
+}
+
+async function buildRows(exam,records,batch,students,privateView) {
   if (!hasScoring(exam)) throw new Error('This exam has no weighted scoring scheme.');
   const marks = [];
   for (const student of students) {
     const cells = Object.fromEntries(Object.keys(exam.parts).map(part =>
       [part,records[part].get(student.uid)?.fields]));
     if (!Object.values(cells).some(Boolean)) continue;
-    const {score} = calculateScore(exam.parts,cells);
-    if (score !== null) marks.push({id:student.uid,data:()=>({marks:score})});
+    const result=calculateScore(exam.parts,cells);
+    const {score}=result;
+    if (score !== null) marks.push({id:student.uid,data:()=>({marks:score}),result});
   }
-  return rankingRows(batch,students,marks);
+  const rows=await rankingRows(batch,students,marks);
+  if(!privateView)return rows;
+  const details=new Map(marks.map(m=>[m.id,sections(m.result)]));
+  return rows.map(row=>({...row,sections:details.get(privateView.get(row.alias))}));
+
 }
 
 export async function readParts(ref,parts) {
@@ -38,8 +48,8 @@ export async function readParts(ref,parts) {
   return records;
 }
 
-export async function adminRows(exam,batch,students) {
-  if (exam.parts) return weightedRows(exam,await readParts(exam.ref,exam.parts),batch,students);
+export async function adminRows(exam,batch,students,aliases) {
+  if (exam.parts) return buildRows(exam,await readParts(exam.ref,exam.parts),batch,students,aliases);
   const marks = await exam.ref.collection('marks').get({source:'server'});
   return percentRows(exam,await rankingRows(batch,students,marks.docs));
 }

@@ -1,3 +1,4 @@
+import {sectionLabels,sections,supportsSection} from '../../services/analytics.js';
 import { summary } from '../../services/rankings.js';
 import { calculateScore, hasScoring, scoreText } from '../../services/scoring.js';
 import { display } from '../../services/results.js';
@@ -55,7 +56,7 @@ export async function renderExamAnalysis(container, params) {
        allMarks[p] = m;
     }
 
-    renderAnalysisUI();
+    if(container.querySelector('#analysis-content')?.isConnected)renderAnalysisUI();
   } catch(e) {
     if (version !== analysisVersion || !document.getElementById('analysis-content')) return;
     renderMarkup(document.getElementById('analysis-content'), `<div class="card"><p class="text-error">${display(e.message)}</p></div>`);
@@ -98,39 +99,41 @@ function calculateFieldStats(partId, fieldName, maxMark) {
 function renderAnalysisUI() {
   const el = document.getElementById('analysis-content');
   const parts = Object.keys(testDoc.parts || {});
-  
+  const subtitle=el.closest('.main-content')?.querySelector('.page-header-subtitle');
+  if(subtitle)subtitle.textContent=testDoc.name||'Exam results';
   if (parts.length === 0) {
     el.innerHTML = `<div class="card"><p>Legacy single-part exam. Use original marks view.</p></div>`;
     return;
   }
 
   // Calculate stats for all fields
-  const statsTableRows = [];
+  const statsTableRows = [],questions=[];
   
-  // MCQ
-  if (testDoc.parts.mcq?.enabled) {
+  if (testDoc.parts.mcq && testDoc.parts.mcq.enabled!==false) {
      const f = testDoc.parts.mcq.fields['mcq_marks'];
      const st = calculateFieldStats('mcq', 'mcq_marks', f.max);
      statsTableRows.push(buildStatRow('MCQ Total', f.max, st));
   }
   
   // SE
-  if (testDoc.parts.se?.enabled) {
+  if (testDoc.parts.se && testDoc.parts.se.enabled!==false) {
      ['Q1', 'Q2', 'Q3', 'Q4'].forEach(q => {
          const f = testDoc.parts.se.fields[q];
          if (f) {
             const st = calculateFieldStats('se', q, f.max);
+            if(st.scoredCount)questions.push({q,...st});
             statsTableRows.push(buildStatRow(`SE ${q}`, f.max, st));
          }
      });
   }
   
   // Essay
-  if (testDoc.parts.essay?.enabled) {
+  if (testDoc.parts.essay && testDoc.parts.essay.enabled!==false) {
      ['Q5', 'Q6', 'Q7', 'Q8', 'Q9_A', 'Q9_B', 'Q10_A', 'Q10_B'].forEach(q => {
          const f = testDoc.parts.essay.fields[q];
          if (f) {
             const st = calculateFieldStats('essay', q, f.max);
+            if(st.scoredCount)questions.push({q,...st});
             statsTableRows.push(buildStatRow(`Essay ${q}`, f.max, st));
          }
      });
@@ -150,6 +153,9 @@ function renderAnalysisUI() {
     
     ${hasScoring(testDoc) ? renderTotals() : ''}
     <div class="card mb-4">
+      ${questions.length?`<h4>Written questions · lowest mean first</h4>
+        <p>Only attempted questions count. Compare the sample sizes before interpreting optional answers.</p>
+        ${questions.sort((a,b)=>a.averagePercentage-b.averagePercentage).map(r=>bar(r.q,r.averagePercentage,r.scoredCount)).join('')}`:''}
       <h4 style="margin-bottom:1rem;">📊 Question-Level Averages (Enabled Parts)</h4>
       <p style="font-size:var(--fs-xs);color:var(--neutral-400);margin-bottom:1rem;">
          * Average of scored answers only. Pending, absent, and missing records are excluded from denominators. Optional questions may represent different student groups and cannot automatically be compared as difficulty measures.
@@ -199,7 +205,13 @@ function buildStatRow(label, max, st) {
   </tr>`;
 }
 
+function bar(name,mean,n){
+  return `<div class="score-bar"><span>${name}</span><progress max="100" value="${mean}"></progress>
+    <span>${mean.toFixed(2)}% · n = ${n}</span></div>`;
+}
+
 function renderTotals() {
+  const breakdown=Object.keys(sectionLabels).filter(k=>supportsSection(testDoc,k)).map(k=>({key:k,values:[]}));
   const scores = [];
   let absent = 0, incomplete = 0;
   const rows = roster.map(student => {
@@ -207,7 +219,11 @@ function renderTotals() {
       [id,allMarks[id]?.[student.uid]?.fields]));
     if (!Object.values(fields).some(Boolean)) return '';
     const result = calculateScore(testDoc.parts,fields);
-    if (result.score !== null) scores.push(result.score);
+    if (result.score !== null) {
+      scores.push(result.score);
+      const points=sections(result);
+      for(const item of breakdown)item.values.push(points[item.key]);
+    }
     else if (result.state === 'Absent') absent++;
     else incomplete++;
     return `<tr><td>${display(student.registrationNo)}</td><td>${display(student.fullName)}</td>
@@ -218,6 +234,8 @@ function renderTotals() {
   return `<div class="card mb-4"><h4>${testDoc.locked ? 'Published results' : 'Draft results'}</h4>
     <p>Complete ${scores.length} · Absent ${absent} · Incomplete ${incomplete} · No record ${roster.length-scores.length-absent-incomplete}</p>
     ${stats ? '<p>Average ' + stats.mean.toFixed(2) + '% · Median ' + stats.median.toFixed(2) + '% · Highest ' + stats.best.toFixed(2) + '%</p>' : ''}
+    ${stats?`<h4>Class averages before weighting · completed papers</h4>
+      ${breakdown.map(({key,values})=>bar(sectionLabels[key],summary(values).mean,values.length)).join('')}`:''}
     <div class="table-container"><table class="data-table">
     <thead><tr><th>Index</th><th>Student</th><th>Mark breakdown</th><th>Final</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="4">No marks yet</td></tr>'}</tbody></table></div></div>`;
@@ -283,7 +301,7 @@ async function confirmScoring() {
       });
       showToast('Scoring scheme confirmed!', 'success');
       testDoc.status = 'confirmed';
-      renderAnalysisUI();
+      if(container.querySelector('#analysis-content')?.isConnected)renderAnalysisUI();
    } catch(e) {
       showToast(e.message, 'error');
       btn.disabled = false;

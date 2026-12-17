@@ -90,7 +90,7 @@ export function answerHeaders(part) {
 }
 
 // The answer key and raw responses stay in the current page.
-export function gradeSheet(rows, part, input) {
+export function gradeSheet(rows, part, input, onStats) {
   const headers = answerHeaders(part);
   check(rows[0]?.length === headers.length && headers.every((h,i) => h === String(rows[0][i]).trim()),
     'Use the answer template with MCQ columns in order.');
@@ -99,6 +99,7 @@ export function gradeSheet(rows, part, input) {
   check(key.length === part.count && key.every(valid),
     'Enter ' + part.count + ' answers from 1 to ' + part.choices + ' separated by spaces or commas.');
   const result = [['index_number','mcq_marks']];
+  const stats=key.map((_,i)=>({question:i+1,correct:0,blank:0,total:0}));
   rows.slice(1).forEach((row, i) => {
     if (row.every(v => !String(v).trim())) return;
     check(row.length === headers.length, 'Check column count in row ' + (i+2));
@@ -108,12 +109,18 @@ export function gradeSheet(rows, part, input) {
     else if (values.some(Boolean)) {
       const bad = values.findIndex(v => v && v !== '-' && !valid(v));
       check(bad === -1, 'Invalid choice in row ' + (i+2) + ', MCQ' + (bad+1));
+      values.forEach((v,j)=>{
+        stats[j].total++;
+        if(v===key[j])stats[j].correct++;
+        if(!v||v==='-')stats[j].blank++;
+      });
       const correct = values.filter((v,j) => v === key[j]).length;
       score = Number((correct / part.count * part.fields.mcq_marks.max).toFixed(4));
       if (correct === part.count) score = part.fields.mcq_marks.max;
     }
     result.push([row[0], score]);
   });
+  onStats?.(stats);
   return result;
 }
 
