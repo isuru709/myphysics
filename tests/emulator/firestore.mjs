@@ -83,6 +83,16 @@ await check('published',read('alice',live));
 await check('legacy score',read('alice',live+'/marks/alice'));
 await check('own part',read('alice',live+'/parts/mcq/marks/alice'));
 await check('other part',read('bob',live+'/parts/mcq/marks/alice'),403);
+const boardPath = live+'/rankings/published';
+const entry = {alias:'a'.repeat(24),score:80,district:'Matara',stream:'Biology'};
+await check('admin shares board',put('admin',boardPath,{rows:[entry]}));
+await check('student cannot change rank',put('bob',boardPath,{rows:[]}),403);
+await check('editor cannot change rank',put('editor',boardPath,{rows:[]}),403);
+for (const uid of [null,'blocked','wait','unverified']) {
+  await check('restricted leaderboard '+uid,read(uid,boardPath),403);
+}
+await check('draft board private',read('alice',draft+'/rankings/published'),403);
+await check('unpublished board path private',read('alice',live+'/rankings/private'),403);
 await check('published board',read('bob',live+'/rankings/published'));
 await check('wrong batch board',read('other',live+'/rankings/published'),403);
 await check('staff publication blocked',put('editor',draft,{...plan,locked:true}),403);

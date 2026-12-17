@@ -1,34 +1,48 @@
+import { readParts, weightedRows } from './rankings.js';
 import { validateResults } from './physics.js';
 
 // Freeze draft edits during the server reads. A retry takes over an interrupted review.
 // Only the current review can publish or clear its own freeze.
-export async function publishPhysics(db, ref) {
+export async function publishPhysics(db, ref, shareBatch = null) {
   const token = ref.collection('history').doc().id;
-  const parts = await db.runTransaction(async tx => {
+  const paper = await db.runTransaction(async tx => {
     const exam = (await tx.get(ref)).data();
     if (exam?.locked !== false || exam.engine !== 3) throw new Error('Refresh the exam list.');
     tx.update(ref, {reviewToken:token});
-    return exam.parts;
+    return exam;
   });
+  let rows = null;
   async function finish(changes) {
     return db.runTransaction(async tx => {
       const exam = (await tx.get(ref)).data();
       if (exam?.reviewToken !== token || exam.locked) throw new Error('Review changed. Refresh the exam list.');
-      if (changes) tx.delete(ref.collection('rankings').doc('published'));
+      if (changes) {
+        const board = ref.collection('rankings').doc('published');
+        if (rows) tx.set(board,{rows});
+        else tx.delete(board);
+      }
       tx.update(ref, {...changes, reviewToken:null});
     });
   }
   let marksCount;
   try {
-    const records = {};
-    for (const id of Object.keys(parts)) {
-      const snap = await ref.collection('parts').doc(id).collection('marks').get({source:'server'});
-      records[id] = new Map(snap.docs.map(doc => [doc.id, doc.data()]));
+    const records = await readParts(ref,paper.parts);
+    marksCount = validateResults(paper.parts,records);
+    if (shareBatch) {
+      const users = await db.collection('users').where('role','==','student')
+        .where('alYear','==',shareBatch).get({source:'server'});
+      const students = users.docs.map(d=>({...d.data(),uid:d.id}));
+      rows = await weightedRows(paper,records,shareBatch,students);
     }
-    marksCount = validateResults(parts, records);
   } catch (error) {
     await finish(null);
     throw error;
   }
-  await finish({locked:true, marksCount});
+  try {
+    await finish({locked:true, marksCount, ranksShared:!!rows});
+  } catch (error) {
+    // A failed board write must not leave the draft frozen.
+    await finish(null).catch(()=>{});
+    throw error;
+  }
 }

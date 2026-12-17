@@ -1,3 +1,4 @@
+import { summary } from '../../services/rankings.js';
 import { calculateScore, hasScoring, scoreText } from '../../services/scoring.js';
 import { display } from '../../services/results.js';
 import { renderMarkup } from '../../services/render.js';
@@ -199,16 +200,24 @@ function buildStatRow(label, max, st) {
 }
 
 function renderTotals() {
+  const scores = [];
+  let absent = 0, incomplete = 0;
   const rows = roster.map(student => {
     const fields = Object.fromEntries(Object.keys(testDoc.parts).map(id =>
       [id,allMarks[id]?.[student.uid]?.fields]));
     if (!Object.values(fields).some(Boolean)) return '';
     const result = calculateScore(testDoc.parts,fields);
+    if (result.score !== null) scores.push(result.score);
+    else if (result.state === 'Absent') absent++;
+    else incomplete++;
     return `<tr><td>${display(student.registrationNo)}</td><td>${display(student.fullName)}</td>
       <td style="white-space:normal">${display(result.lines.join(' · '))}</td>
       <td><strong>${scoreText(result)}</strong></td></tr>`;
   }).join('');
+  const stats = summary(scores);
   return `<div class="card mb-4"><h4>${testDoc.locked ? 'Published results' : 'Draft results'}</h4>
+    <p>Complete ${scores.length} · Absent ${absent} · Incomplete ${incomplete} · No record ${roster.length-scores.length-absent-incomplete}</p>
+    ${stats ? '<p>Average ' + stats.mean.toFixed(2) + '% · Median ' + stats.median.toFixed(2) + '% · Highest ' + stats.best.toFixed(2) + '%</p>' : ''}
     <div class="table-container"><table class="data-table">
     <thead><tr><th>Index</th><th>Student</th><th>Mark breakdown</th><th>Final</th></tr></thead>
     <tbody>${rows || '<tr><td colspan="4">No marks yet</td></tr>'}</tbody></table></div></div>`;

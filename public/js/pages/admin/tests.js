@@ -1,4 +1,4 @@
-import { scoringVersion } from '../../services/scoring.js';
+import { scoringVersion, hasScoring } from '../../services/scoring.js';
 import { validatePlan } from '../../services/physics.js';
 import { publishPhysics } from '../../services/publish.js';
 import { renderMarkup } from '../../services/render.js';
@@ -92,6 +92,7 @@ export async function renderAdminTests(container) {
         <div>
           <h4 style="display:flex;align-items:center;gap:8px;">
             ${display(t.name)}
+            ${t.locked && t.ranksShared ? '<span class="badge badge-success">Leaderboard shared</span>' : ''}
             ${t.locked ? '<span class="badge badge-success">✅ Published</span>' : '<span class="badge badge-error">🔒 Hidden</span>'}
           </h4>
           <p style="font-size:var(--fs-xs);color:var(--neutral-500);margin-top:4px;">
@@ -101,7 +102,7 @@ export async function renderAdminTests(container) {
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
           <button class="btn btn-secondary btn-sm download-template" data-id="${t.id}" data-name="${display(t.name)}">${t.parts ? 'Choose part & template' : '⬇️ Template (XLSX)'}</button>
           <button class="btn btn-primary btn-sm upload-marks" data-id="${t.id}" data-name="${display(t.name)}">⬆️ Upload Marks</button>
-          ${isAdmin && !t.locked && !t.parts ? '<label><input type="checkbox" class="include-ranks"> Include leaderboard (alias, marks, district, stream)</label>' : ''}
+          ${isAdmin && !t.locked && (!t.parts || hasScoring(t)) ? '<label><input type="checkbox" class="include-ranks"> Share batch leaderboard (alias, score, district, stream)</label>' : ''}
           <button class="btn btn-sm ${t.locked ? 'btn-secondary' : 'btn-success'} toggle-lock" data-id="${t.id}" data-locked="${t.locked}">
             ${t.locked ? '🔒 Hide' : '🔓 Publish'}
           </button>
@@ -162,15 +163,16 @@ export async function renderAdminTests(container) {
         btn.disabled = true;
         try {
           const ref = db.collection('batches').doc(batch).collection('tests').doc(test.id);
+          const share = !locked && !!btn.parentElement.querySelector('.include-ranks')?.checked;
           if (!locked && test.engine === 3) {
-            await publishPhysics(db, ref);
+            await publishPhysics(db, ref, share ? batch : null);
             showToast('Results checked and published', 'success');
             await loadTests();
             return;
           }
           const board = ref.collection('rankings').doc('published');
           const tx = db.batch();
-          if (!locked && !test.parts && btn.parentElement.querySelector('.include-ranks')?.checked) {
+          if (share && !test.parts) {
             const users = await db.collection('users').where('role','==','student').where('alYear','==',batch).get({source:'server'});
             const marks = await ref.collection('marks').get({source:'server'});
             const rows = await rankingRows(batch, users.docs.map(d => ({...d.data(),uid:d.id})), marks.docs);
@@ -178,7 +180,7 @@ export async function renderAdminTests(container) {
           } else {
             tx.delete(board);
           }
-          tx.update(ref, { locked: !locked });
+          tx.update(ref, { locked: !locked, ranksShared:share });
           await tx.commit();
           showToast(locked ? 'Results hidden' : 'Results published', 'success');
           await loadTests();
@@ -355,7 +357,7 @@ export async function renderAdminTests(container) {
         // Hide results and remove stale rankings before any chunk is written.
         const exam = db.collection('batches').doc(batch).collection('tests').doc(testId);
         const hide = db.batch();
-        hide.update(exam, {locked:false});
+        hide.update(exam, {locked:false,ranksShared:false});
         hide.delete(exam.collection('rankings').doc('published'));
         await hide.commit();
         // Batch write marks

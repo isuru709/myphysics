@@ -62,16 +62,21 @@ export async function rankingRows(batch, students, marks) {
 }
 export function standings(snapshots, district, stream) {
   const totals = new Map();
-  for (const rows of snapshots) for (const r of rows) {
-    if (!/^[0-9a-f]{24}$/.test(r.alias) || !Number.isFinite(r.score)) continue;
-    const s = totals.get(r.alias) || {uid:r.alias, fullName:'Student ' + r.alias.slice(0,6),
-      district:display(r.district), stream:display(r.stream), sum:0, count:0};
-    s.sum += r.score;
-    s.count++;
-    totals.set(r.alias,s);
+  for (const rows of snapshots) {
+    const seen = new Set();
+    for (const r of rows) {
+      if (seen.has(r.alias)) continue;
+      if (!/^[0-9a-f]{24}$/.test(r.alias) || !Number.isFinite(r.score)) continue;
+      const s = totals.get(r.alias) || {uid:r.alias, fullName:'Student ' + r.alias.slice(0,6),
+        district:display(r.district), stream:display(r.stream), sum:0, count:0};
+      seen.add(r.alias);
+      s.sum += Math.round((r.score + 1e-10)*100);
+      s.count++;
+      totals.set(r.alias,s);
+    }
   }
   const list = [...totals.values()].filter(s => (!district || district === s.district) && (!stream || stream === s.stream));
-  list.forEach(s => s.avgMarks = Math.round(s.sum / s.count * 100) / 100);
+  list.forEach(s => s.avgMarks = Math.round(s.sum / s.count) / 100);
   list.sort((a,b) => b.avgMarks - a.avgMarks || a.uid.localeCompare(b.uid));
   list.forEach((s,i) => s.rank = i && list[i-1].avgMarks === s.avgMarks ? list[i-1].rank : i+1);
   return list;

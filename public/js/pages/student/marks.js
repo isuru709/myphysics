@@ -1,3 +1,4 @@
+import { summary, percentRows } from '../../services/rankings.js';
 import { fullPaper, hasScoring } from '../../services/scoring.js';
 import { renderMarkup } from '../../services/render.js';
 import { published, myResult, display } from '../../services/results.js';
@@ -15,6 +16,23 @@ const CATEGORIES = [
   { id: 'unit_paper', label: 'Unit Paper', icon: '📑' },
   { id: 'full_paper', label: 'Full Paper', icon: '📚' },
 ];
+
+function progress(rows) {
+  const scored = rows.filter(r=>Number.isFinite(r.percent));
+  const stats = summary(scored.map(r=>r.percent));
+  if (!stats) return '';
+  const change = scored.length>1 ? scored[0].percent - scored[1].percent : null;
+  return `<section class="card mb-4">
+    <h3>My progress</h3>
+    <p>${stats.count} completed · Average ${stats.mean.toFixed(2)}% · Best ${stats.best.toFixed(2)}%</p>
+    ${change===null ? '' : '<p>Latest change ' + (change>0?'+':'') + change.toFixed(2) + ' percentage points</p>'}
+    <p class="text-muted">Up to six recent results, newest first</p>
+    ${scored.slice(0,6).map(r=>`<div style="display:grid;grid-template-columns:minmax(0,1fr) 2fr auto;gap:1rem;align-items:center;margin-top:.65rem">
+      <span style="overflow-wrap:anywhere">${r.name}</span>
+      <progress aria-label="${r.name}" style="width:100%;accent-color:var(--accent-400)" value="${r.percent}" max="100"></progress>
+      <b>${r.percent.toFixed(2)}%</b></div>`).join('')}
+  </section>`;
+}
 
 export async function renderStudentMarks(container) {
   const profile = store.get('userProfile');
@@ -61,10 +79,12 @@ export async function renderStudentMarks(container) {
       let rows = [];
       for (const test of unlocked) {
         const result = await myResult(test, profile.uid);
-        rows.push({name:display(test.name),marks:result.score,percentage:hasScoring(test),detail:display(result.detail)});
+        const percent = percentRows(test,[{score:result.score}])[0]?.score;
+        rows.push({percent,name:display(test.name),marks:result.score,percentage:hasScoring(test),detail:display(result.detail)});
       }
       if (request !== version) return;
       renderMarkup(el, `
+      ${progress(rows)}
       <div class="table-container">
         <table class="data-table">
           <thead><tr><th>#</th><th>Test Name</th><th>Marks</th></tr></thead>
@@ -82,28 +102,6 @@ export async function renderStudentMarks(container) {
           </tbody>
         </table>
       </div>
-      ${category !== 'all' && new Set(rows.filter(r => r.marks !== null).map(r => r.percentage)).size === 1 && rows.some(r => r.marks !== null) ? `
-        <div class="card mt-4" style="display:flex;gap:2rem;justify-content:center;">
-          <div style="text-align:center;">
-            <div style="font-size:var(--fs-xs);color:var(--neutral-500);">Average</div>
-            <div style="font-size:var(--fs-2xl);font-weight:700;color:var(--accent-400);">
-              ${(rows.filter(r => r.marks !== null).reduce((a, r) => a + r.marks, 0) / rows.filter(r => r.marks !== null).length).toFixed(1)}
-            </div>
-          </div>
-          <div style="text-align:center;">
-            <div style="font-size:var(--fs-xs);color:var(--neutral-500);">Highest</div>
-            <div style="font-size:var(--fs-2xl);font-weight:700;color:var(--success-400);">
-              ${Math.max(...rows.filter(r => r.marks !== null).map(r => r.marks))}
-            </div>
-          </div>
-          <div style="text-align:center;">
-            <div style="font-size:var(--fs-xs);color:var(--neutral-500);">Tests</div>
-            <div style="font-size:var(--fs-2xl);font-weight:700;color:var(--cyan-500);">
-              ${rows.filter(r => r.marks !== null).length}
-            </div>
-          </div>
-        </div>
-      ` : ''}
     `);
     } catch (err) {
       console.error('Load marks error:', err);
