@@ -25,7 +25,7 @@ export async function renderStudentDashboard(container) {
     <div id="student-flyers"></div>
     <div id="student-reminder"></div>
     <div class="grid-4 mb-8">
-      <div class="stat-card"><div class="stat-icon purple">📝</div><div><div class="stat-value" id="s-tests">—</div><div class="stat-label">Tests Taken</div></div></div>
+      <div class="stat-card"><div class="stat-icon purple">📝</div><div><div class="stat-value" id="s-tests">—</div><div class="stat-label">Published tests</div></div></div>
       <div class="stat-card"><div class="stat-icon cyan">📚</div><div><div class="stat-value" id="s-hw">—</div><div class="stat-label">Homework</div></div></div>
       <div class="stat-card"><div class="stat-icon green">🎬</div><div><div class="stat-value" id="s-videos">—</div><div class="stat-label">Videos</div></div></div>
       <div class="stat-card"><div class="stat-icon orange">❓</div><div><div class="stat-value" id="s-doubts">—</div><div class="stat-label">My Doubts</div></div></div>
@@ -50,11 +50,14 @@ export async function renderStudentDashboard(container) {
   `));
   attachLayoutListeners();
 
+  const root=container.querySelector('#student-reminder')?.parentElement;
+  const byId=id=>root.querySelector('#'+id);
+  const active=()=>root?.isConnected && store.get('userProfile')?.uid===profile.uid;
   try {
     // Reminder
     const reminderDoc = await db.collection('batches').doc(batch).collection('settings').doc('reminder').get();
     if (reminderDoc.exists && reminderDoc.data().active) {
-      renderMarkup(document.getElementById('student-reminder'), `
+      renderMarkup(byId('student-reminder'), `
         <div class="reminder-banner">
           <span class="reminder-banner-icon">📢</span>
           <span class="reminder-banner-text">${display(reminderDoc.data().text)}</span>
@@ -63,8 +66,9 @@ export async function renderStudentDashboard(container) {
 
     // Flyers banner
     const flyersSnap = await db.collection('batches').doc(batch).collection('flyers').orderBy('order').get();
+    if(!active())return;
     const flyers = flyersSnap.docs.map(d => d.data());
-    const flyersContainer = document.getElementById('student-flyers');
+    const flyersContainer = byId('student-flyers');
     
     if (flyers.length > 0) {
       renderMarkup(flyersContainer, `
@@ -73,7 +77,7 @@ export async function renderStudentDashboard(container) {
             <div class="flyer-slide ${i === 0 ? 'active' : ''}" style="background-image: url('${secureURL(f.imageUrl)}');">
               ${(f.title || f.link) ? `
                 <div class="flyer-slide-content">
-                  ${f.title ? `<div class="flyer-slide-title">${f.title}</div>` : ''}
+                  ${f.title ? `<div class="flyer-slide-title">${display(f.title)}</div>` : ''}
                   ${f.link ? `<a href="${secureURL(f.link)}" target="_blank" class="flyer-slide-link">Learn More</a>` : ''}
                 </div>
               ` : ''}
@@ -84,8 +88,9 @@ export async function renderStudentDashboard(container) {
 
       if (flyers.length > 1) {
         let currentSlide = 0;
-        const slides = document.querySelectorAll('#flyer-carousel .flyer-slide');
-        setInterval(() => {
+        const slides = root.querySelectorAll('#flyer-carousel .flyer-slide');
+        const timer=setInterval(() => {
+          if(!active()||!slides[0]?.isConnected){clearInterval(timer);return}
           slides[currentSlide].classList.remove('active');
           currentSlide = (currentSlide + 1) % slides.length;
           slides[currentSlide].classList.add('active');
@@ -93,30 +98,36 @@ export async function renderStudentDashboard(container) {
       }
     }
 
+    if(!active())return;
     const exams = await published(db.collection('batches').doc(batch)).get();
     const recentMarks = [];
     const ordered = [...exams.docs].sort((a,b) => (b.data().createdAt?.toMillis?.() || 0) - (a.data().createdAt?.toMillis?.() || 0));
     for (const doc of ordered) {
+      if(!active())return;
+      if(recentMarks.length===5)break;
       const test = {...doc.data(), ref:doc.ref};
       const result = await myResult(test, profile.uid);
       if (result.score !== null || result.detail) {
         recentMarks.push({testName:display(test.name), marks:result.score === null ? 'See My Marks' : hasScoring(test) ? result.score.toFixed(2) + '%' : result.score});
       }
     }
-    document.getElementById('s-tests').textContent = recentMarks.length;
+    if(!active())return;
+    byId('s-tests').textContent = ordered.length;
 
     const hwSnap = await db.collection('batches').doc(batch).collection('homework').get();
-    document.getElementById('s-hw').textContent = hwSnap.size;
+    if(!active())return;
+    byId('s-hw').textContent = hwSnap.size;
 
     const videosSnap = await db.collection('batches').doc(batch).collection('videos').get();
-    document.getElementById('s-videos').textContent = videosSnap.size;
+    if(!active())return;
+    byId('s-videos').textContent = videosSnap.size;
 
     const doubtsSnap = await db.collection('batches').doc(batch).collection('doubts')
       .where('studentUid', '==', profile.uid).get();
-    document.getElementById('s-doubts').textContent = doubtsSnap.size;
+    byId('s-doubts').textContent = doubtsSnap.size;
 
     // Recent marks — only from locked tests with valid names
-    const recentMarksEl = document.getElementById('s-recent-marks');
+    const recentMarksEl = byId('s-recent-marks');
     renderMarkup(recentMarksEl, recentMarks.length === 0
       ? '<p class="text-muted" style="font-size:var(--fs-sm);">No marks yet</p>'
       : recentMarks.slice(0,5).map(m => `
@@ -126,7 +137,7 @@ export async function renderStudentDashboard(container) {
         </div>`).join(''));
 
     // Recent homework
-    const recentHwEl = document.getElementById('s-recent-hw');
+    const recentHwEl = byId('s-recent-hw');
     const hw = deadlines(hwSnap.docs.map(d=>d.data())).slice(0,5);
     renderMarkup(recentHwEl, hw.length === 0
       ? '<p class="text-muted" style="font-size:var(--fs-sm);">No upcoming deadlines</p>'
@@ -135,5 +146,12 @@ export async function renderStudentDashboard(container) {
           <span style="font-size:var(--fs-sm);">${display(h.title)}</span>
           <span style="font-size:var(--fs-xs);color:var(--neutral-500);">${dueLabel(h.dueDate)}</span>
         </div>`).join(''));
-  } catch (e) { console.error(e); }
+  } catch (e) {
+    if(!active())return;
+    const warning=byId('student-reminder');
+    warning.textContent='Some dashboard data could not load. ';
+    const retry=document.createElement('button');
+    retry.className='btn btn-secondary';retry.textContent='Retry';retry.onclick=()=>location.reload();
+    warning.append(retry);
+  }
 }

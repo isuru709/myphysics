@@ -52,19 +52,29 @@ import { renderStudentContact } from './pages/student/contact.js';
 // Root render target
 const app = document.getElementById('app');
 
-function renderPage(renderFn, params) {
-    const sidebarScrollTop = app.querySelector('.sidebar-nav')?.scrollTop ?? 0;
-    app.innerHTML = '';
-    const renderResult = renderFn(app, params);
-    const restoreSidebarScroll = () => {
-        const sidebarNav = app.querySelector('.sidebar-nav');
-        if (!sidebarNav) return false;
-        sidebarNav.scrollTop = sidebarScrollTop;
-        return true;
-    };
-
-    if (!restoreSidebarScroll() && renderResult && typeof renderResult.then === 'function') {
-        renderResult.then(restoreSidebarScroll);
+let pageVersion=0;
+async function renderPage(renderFn,params){
+    const version=++pageVersion;
+    const scroll=app.querySelector('.sidebar-nav')?.scrollTop??0;
+    const page=document.createElement('div');
+    page.style.display='contents';
+    app.replaceChildren(page);
+    try{
+        const done=renderFn(page,params);
+        const restore=()=>{const nav=page.querySelector('.sidebar-nav');if(nav)nav.scrollTop=scroll};
+        restore();
+        await done;
+        if(version===pageVersion && page.isConnected && scroll && !page.querySelector('.sidebar-nav')?.scrollTop)restore();
+    }catch{
+        if(version!==pageVersion||!page.isConnected)return;
+        const message=document.createElement('p');
+        message.textContent='This page could not load. Check your connection or access.';
+        const retry=document.createElement('button');
+        retry.className='btn btn-primary';retry.textContent='Reload';
+        retry.onclick=()=>location.reload();
+        const back=document.createElement('button');
+        back.className='btn btn-secondary';back.textContent='Back';back.onclick=()=>history.back();
+        page.replaceChildren(message,retry,back);
     }
 }
 

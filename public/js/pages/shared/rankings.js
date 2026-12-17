@@ -198,7 +198,7 @@ export async function renderRankings(container,admin){
       const ref=db.collection('batches').doc(batch);
       const [snap,types]=await Promise.all([(admin?ref.collection('tests'):published(ref)).get({source:'server'}),db.collection('examTypes').get({source:'server'})]);
       if(!live(v))return;
-      const visible=snap.docs.map(d=>({...d.data(),id:d.id,ref:d.ref})).filter(e=>admin||visibleBoard(e));
+      const visible=snap.docs.map(d=>({...d.data(),id:d.id,ref:d.ref})).filter(e=>!e.archived && (admin||visibleBoard(e)));
       catalog=examCatalog(types.docs.map(d=>({...d.data(),id:d.id})),visible);
       exams=visible.filter(rankable).sort((a,b)=>stamp(b)-stamp(a)||b.id.localeCompare(a.id));
       if(admin){

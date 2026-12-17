@@ -16,10 +16,31 @@ export async function approvedStudents(year) {
 // Keep approval, suspension and removal atomic with the roster projection.
 export async function manageStudent(uid, changes) {
   const ref = db.collection('users').doc(uid);
+  // Older profiles have no claim. Check those before reserving the index.
+  let candidate;
+  if(changes?.status==='approved'){
+    candidate=(await ref.get({source:'server'})).data();
+    if(!candidate?.registrationNo?.trim())throw Error('A registration number is required.');
+    const existing=await db.collection('users').where('role','==','student')
+      .where('alYear','==',candidate.alYear).where('status','==','approved').get({source:'server'});
+    if(existing.docs.some(d=>d.id!==uid && String(d.data().registrationNo).trim()===candidate.registrationNo.trim()))
+      throw Error('Another approved student in this batch has that registration number.');
+  }
   await db.runTransaction(async tx => {
     const doc = await tx.get(ref);
     if (!doc.exists || doc.data().role !== 'student') throw new Error('Student not found.');
     const current = doc.data();
+    if(candidate && (current.alYear!==candidate.alYear || current.registrationNo!==candidate.registrationNo))
+      throw Error('Registration changed. Refresh and retry.');
+    const index=String(current.registrationNo??'').trim();
+    if(index && (candidate || !changes || changes.status==='rejected')){
+      const claim=db.collection('batches').doc(current.alYear).collection('registrationClaims').doc('id-'+encodeURIComponent(index));
+      const reserved=await tx.get(claim);
+      if(candidate){
+        if(reserved.exists && reserved.data().uid!==uid)throw Error('Registration number already reserved for another student.');
+        tx.set(claim,{uid});
+      }else if(reserved.exists && reserved.data().uid===uid)tx.delete(claim);
+    }
     const roster = classRoster(current.alYear).doc(uid);
     const entry = changes && publicRosterEntry({...current, ...changes});
     if (changes) tx.update(ref, changes);

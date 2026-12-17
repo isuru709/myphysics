@@ -147,7 +147,10 @@ export async function renderAdminStudents(container) {
     // Attach action listeners
     tbody.querySelectorAll('.approve-student').forEach(btn => {
       btn.addEventListener('click', async () => {
-        await manageStudent(btn.dataset.uid, { status: 'approved' });
+        btn.disabled=true;
+        try{await manageStudent(btn.dataset.uid, {status:'approved'})}
+        catch(err){showToast(err.message,'error');return}
+        finally{btn.disabled=false}
         showToast('Student approved', 'success');
         const s = allStudents.find(x => x.uid === btn.dataset.uid);
         if (s) s.status = 'approved';
@@ -314,7 +317,10 @@ export async function renderAdminStudents(container) {
     const approveBtn = document.getElementById('modal-approve');
     if (approveBtn) {
       approveBtn.onclick = async () => {
-        await manageStudent(uid, { status: 'approved' });
+        approveBtn.disabled=true;
+        try{await manageStudent(uid, {status:'approved'})}
+        catch(err){showToast(err.message,'error');return}
+        finally{approveBtn.disabled=false}
         s.status = 'approved';
         showToast('Student approved', 'success');
         mc.innerHTML = '';

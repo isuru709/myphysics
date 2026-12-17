@@ -39,20 +39,31 @@ export async function renderExamImport(container, params) {
   attachLayoutListeners();
   document.getElementById('exam-back').onclick = () => window.history.back();
 
+  const page=container.querySelector('#import-content');
+  const active=()=>page.isConnected && store.get('selectedBatch')===batch;
+  currentPreviewData=null;
   try {
-    const snap = await db.collection('batches').doc(batch).collection('tests').doc(testId).get();
+    const snap = await db.collection('batches').doc(batch).collection('tests').doc(testId).get({source:'server'});
+    if(!active())return;
     if (!snap.exists) throw new Error('Test not found');
-    testDoc = { ...snap.data(), id: snap.id };
+    const selected = { ...snap.data(), id: snap.id };
     
-    if (!canImport(store.get('role'), store.get('userProfile')?.canEditMarks, testDoc)) {
+    if (!canImport(store.get('role'), store.get('userProfile')?.canEditMarks, selected)) {
       throw new Error('Only assigned staff can edit hidden multipart exams.');
     }
     // Load roster
-    roster = await approvedStudents(batch);
+    const students=await approvedStudents(batch);
+    if(!active())return;
+    roster=students;
+    testDoc=selected;
+    existingMarks={};
+    const subtitle=container.querySelector('.page-header-subtitle');
+    if(subtitle)subtitle.textContent=testDoc.name||'Test marks';
 
     renderImportUI();
   } catch(e) {
-    renderMarkup(document.getElementById('import-content'), `<div class="card"><p class="text-error">${escapeText(e.message)}</p></div>`);
+    if(!active())return;
+    renderMarkup(page, `<div class="card"><p class="text-error">${escapeText(e.message)}</p></div>`);
   }
 }
 
@@ -492,7 +503,7 @@ document.addEventListener('click', async (e) => {
           await loadPartWorkspace(); // reload existing marks
       } catch (err) {
           showToast('Saved ' + savedCount + ' rows before the import stopped. Refresh before retrying. ' + err.message, 'error');
-          currentPreviewData = null;
+          if(currentPreviewData===preview)currentPreviewData=null;
           btn.textContent = 'Refresh before retrying';
       } finally {
           saving = false;

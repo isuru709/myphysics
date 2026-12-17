@@ -11,10 +11,11 @@ export async function renderRegisterPage(container) {
   let batchOptions = '<option value="">Select Year</option>';
   try {
     const snap = await db.collection('batches').get();
-    const batches = snap.docs.map(doc => doc.id).sort();
+    const batches = snap.docs.filter(doc=>/^\d{4}$/.test(doc.id)&&doc.data().registrationClosed!==true).map(doc => doc.id).sort();
+    if(!batches.length)batchOptions='<option value="">No open batches</option>';
     batchOptions += batches.map(b => `<option value="${b}">${b}</option>`).join('');
   } catch (err) {
-    console.error('Failed to load batches:', err);
+    batchOptions='<option value="">Cannot load years. Reload to retry.</option>';
   }
 
   renderMarkup(container, `

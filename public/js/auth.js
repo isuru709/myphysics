@@ -26,7 +26,8 @@ export async function sendPasswordReset(email) {
         if (error.code === 'auth/invalid-email') {
             throw new Error('Please enter a valid email address.');
         }
-        // For all other errors (user-not-found, etc.), silently succeed
+        if(error.code==='auth/network-request-failed')throw Error('Check your connection and retry.');
+        // Avoid disclosing whether a user exists.
         // so we don't reveal account existence.
     }
 }

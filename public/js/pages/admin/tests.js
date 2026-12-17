@@ -1,3 +1,5 @@
+import { legacyRows, saveLegacy, checkVersion, changeArchive } from '../../services/legacy-import.js';
+import { rosterByIndex } from '../../services/marks-csv.js';
 import { loadWorkbook } from '../../services/workbook.js';
 import { scoringVersion, hasScoring } from '../../services/scoring.js';
 import { validatePlan } from '../../services/physics.js';
@@ -21,6 +23,7 @@ export async function renderAdminTests(container) {
   
   const isAdmin = store.get('role') === 'admin';
   CATEGORIES = await ExamService.getAllExamTypes();
+  if(!container.isConnected)return;
   const legacy = {main:'Main Tests', mock:'Mock Tests', unit_paper:'Unit Paper', full_paper:'Full Paper'};
   for (const [id,name] of Object.entries(legacy)) {
     if (!CATEGORIES.some(c => c.id === id)) CATEGORIES.push({id,name,active:false,legacy:true});
@@ -33,6 +36,7 @@ export async function renderAdminTests(container) {
         <h1>📝 Tests & Marks</h1>
         <p class="page-header-subtitle">A/L ${batch} Batch — Manage tests and upload marks</p>
       </div>
+      ${isAdmin?'<button class="btn btn-secondary" id="show-archive">Archived tests</button>':''}
       <button class="btn btn-primary" id="create-test-btn">+ Create Test</button>
     </div>
     <div class="tabs mb-6" id="category-tabs" style="overflow-x: auto; white-space: nowrap;">
@@ -46,6 +50,16 @@ export async function renderAdminTests(container) {
   attachLayoutListeners();
   if (!isAdmin) document.getElementById('create-test-btn').remove();
 
+  const list=document.getElementById('tests-list');
+  const archive=document.getElementById('show-archive');
+  let archived=false, cached=null, request=0;
+  if(archive)archive.onclick=()=>{
+    archived=!archived;
+    archive.textContent=archived?'Active tests':'Archived tests';
+    document.getElementById('create-test-btn').hidden=archived;
+    document.getElementById('category-tabs').style.display=archived?'none':'';
+    loadTests();
+  };
   let tests = [];
   let students = [];
 
@@ -58,13 +72,17 @@ export async function renderAdminTests(container) {
     }
   }
 
-  async function loadTests() {
+  async function loadTests(refresh=true) {
+    if(!list.isConnected)return;
+    const version=++request;
     try {
-      // Fetch all tests for batch, filter/sort client-side to avoid composite index
-      const snap = await db.collection('batches').doc(batch).collection('tests').get();
-      const allTests = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-      tests = allTests
-        .filter(t => t.typeId === currentCategory || t.category === currentCategory)
+      if(refresh||!cached){
+        const snap=await db.collection('batches').doc(batch).collection('tests').get({source:'server'});
+        if(version!==request||!list.isConnected)return;
+        cached=snap.docs.map(d=>({...d.data(),id:d.id}));
+      }
+      tests = cached.filter(t=>archived ? t.archived===true :
+        !t.archived && (t.typeId===currentCategory || t.category===currentCategory))
         .sort((a, b) => {
           const ta = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
           const tb = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
@@ -72,6 +90,8 @@ export async function renderAdminTests(container) {
         });
       renderTests();
     } catch (err) {
+      if(!list.isConnected||version!==request)return;
+      cached=null;
       console.error('Load tests error:', err);
       const isPermission = err.message?.includes('permission');
       renderMarkup(document.getElementById('tests-list'), `<div style="padding:2rem;text-align:center;">
@@ -84,6 +104,7 @@ export async function renderAdminTests(container) {
 
   function renderTests() {
     const el = document.getElementById('tests-list');
+    if(archived && !tests.length){el.textContent='No archived tests.';return}
     if (tests.length === 0) {
       el.innerHTML = `<div class="empty-state"><div class="empty-state-icon">📝</div><div class="empty-state-title">No tests in this category</div><div class="empty-state-text">Create a test to get started</div></div>`;
       return;
@@ -97,7 +118,7 @@ export async function renderAdminTests(container) {
             ${t.locked ? '<span class="badge badge-success">✅ Published</span>' : '<span class="badge badge-error">🔒 Hidden</span>'}
           </h4>
           <p style="font-size:var(--fs-xs);color:var(--neutral-500);margin-top:4px;">
-            Created ${formatDate(t.createdAt)} · ${t.engine === 3 && !t.locked ? (t.reviewToken ? 'Checking results · retry Publish to resume' : 'Draft') : (t.marksCount || 0) + ' marks entered'}
+            Created ${formatDate(t.createdAt)} · ${t.engine === 3 && !t.locked ? (t.reviewToken ? 'Checking results · retry Publish to resume' : 'Draft') : t.lastImportCount ? t.lastImportCount + ' scores in last upload' : (t.marksCount || 0) + ' marks entered'}
           </p>
         </div>
         <div class="test-actions" style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -108,11 +129,12 @@ export async function renderAdminTests(container) {
             ${t.locked ? '🔒 Hide' : '🔓 Publish'}
           </button>
           <button class="btn btn-ghost btn-sm view-marks-btn" data-id="${t.id}" data-name="${display(t.name)}">👁️ Marks</button>
-          <button class="btn btn-ghost btn-sm delete-test" data-id="${t.id}">🗑️ Delete test</button>
+          <button class="btn btn-ghost btn-sm delete-test" data-id="${t.id}">${archived?"Restore as draft":"Archive"}</button>
         </div>
       </div>
     `).join(''));
 
+    if(archived)el.querySelectorAll('.test-actions > :not(.delete-test)').forEach(b=>b.remove());
     if (!isAdmin) {
       el.querySelectorAll('.toggle-lock,.delete-test,.view-marks-btn').forEach(b => b.remove());
       el.querySelectorAll('.download-template,.upload-marks').forEach(b => {
@@ -125,7 +147,7 @@ export async function renderAdminTests(container) {
     }
     for (const b of el.querySelectorAll('.download-template,.upload-marks')) {
       const exam = tests.find(t => t.id === b.dataset.id);
-      if (exam?.parts && (exam.locked || exam.reviewToken)) {
+      if ((exam?.parts || b.classList.contains('upload-marks')) && (exam.locked || exam.reviewToken)) {
         b.disabled = true;
         b.title = 'Hide results before editing. Retry Publish if a review was interrupted.';
       }
@@ -176,17 +198,19 @@ export async function renderAdminTests(container) {
             return;
           }
           const board = ref.collection('rankings').doc('published');
-          const tx = db.batch();
+          let rows;
           if (share && !test.parts) {
             const users = await db.collection('users').where('role','==','student').where('alYear','==',batch).get({source:'server'});
             const marks = await ref.collection('marks').get({source:'server'});
-            const rows = await rankingRows(batch, users.docs.map(d => ({...d.data(),uid:d.id})), marks.docs);
-            tx.set(board, { rows });
-          } else {
-            tx.delete(board);
+            rows = await rankingRows(batch, users.docs.map(d => ({...d.data(),uid:d.id})), marks.docs);
           }
-          tx.update(ref, { locked: !locked, ranksShared:share });
-          await tx.commit();
+          await db.runTransaction(async tx=>{
+            const current=(await tx.get(ref)).data();
+            checkVersion(current,test);
+            if(current.archived)throw Error('Restore this exam before publishing.');
+            if(rows)tx.set(board,{rows});else tx.delete(board);
+            tx.update(ref,{locked:!locked,ranksShared:!!rows,marksRevision:(current.marksRevision??0)+1});
+          });
           showToast(locked ? 'Results hidden' : 'Results published', 'success');
           await loadTests();
         } catch (err) {
@@ -208,21 +232,24 @@ export async function renderAdminTests(container) {
       });
     });
 
-    // Delete test
-    el.querySelectorAll('.delete-test').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        if (await confirmDialog('Delete this test and all its marks?')) {
-          await db.collection('batches').doc(batch).collection('tests').doc(btn.dataset.id).delete();
-          showToast('Test deleted', 'success');
-          loadTests();
-        }
-      });
+    el.querySelectorAll('.delete-test').forEach(btn=>{
+      btn.onclick=async()=>{
+        const test=tests.find(t=>t.id===btn.dataset.id);
+        if(!test || !await confirmDialog(archived?'Restore this exam as a hidden draft?':'Archive this test and hide its leaderboard? Marks and history will be kept.') || !btn.isConnected)return;
+        btn.disabled=true;
+        try{
+          await changeArchive(db,db.collection('batches').doc(batch).collection('tests').doc(test.id),test);
+          showToast(test.archived?'Draft restored':'Test archived','success');
+        }catch(e){showToast(e.message,'error')}
+        finally{await loadTests()}
+      };
     });
   }
 
   // Download Excel template with student_ID column
   function downloadTemplate(testName,XLSX) {
     if (students.length === 0) { showToast('No approved students in this batch', 'warning'); return; }
+    rosterByIndex(students);
     const data = [['student_ID', 'Marks'], ...students.map(s => [s.registrationNo, ''])];
     const ws = XLSX.utils.aoa_to_sheet(data);
     ws['!cols'] = [{ wch: 20 }, { wch: 12 }];
@@ -245,7 +272,7 @@ export async function renderAdminTests(container) {
           <div class="modal-body">
             <p style="font-size:var(--fs-sm);color:var(--neutral-400);margin-bottom:1rem;">
               Upload a 2-column Excel file: <strong>student_ID</strong> and <strong>Marks</strong>.
-              Download the template first to get the correct student IDs.
+              Blank marks keep existing results. Fix all errors before saving.
             </p>
             <div class="file-dropzone" id="marks-dropzone">
               <div class="file-dropzone-icon">📊</div>
@@ -275,7 +302,10 @@ export async function renderAdminTests(container) {
       </div>
     `);
 
-    const closeModal = () => mc.innerHTML = '';
+    const expected=tests.find(t=>t.id===testId);
+    let busy=false;
+    const closeModal = () => {if(!busy)mc.replaceChildren()};
+
     document.getElementById('close-upload').onclick = closeModal;
     document.getElementById('cancel-upload').onclick = closeModal;
     document.getElementById('upload-overlay').onclick = (e) => { if (e.target === e.currentTarget) closeModal(); };
@@ -292,12 +322,14 @@ export async function renderAdminTests(container) {
 
     let sequence = 0;
     function parseFile(file) {
-      if (!file) return;
+      if (!file||busy) return;
       const request = ++sequence;
       parsedData = [];
       document.getElementById("confirm-upload").disabled = true;
-      document.getElementById("marks-preview-table").replaceChildren();
+      document.getElementById('marks-preview').style.display='none';
+      document.getElementById('marks-preview-table').replaceChildren();
       const reader = new FileReader();
+      reader.onerror=()=>showToast('Could not read the workbook. Try again.','error');
       reader.onload = async (e) => {
         try {
           const XLSX = await loadWorkbook();
@@ -306,22 +338,10 @@ export async function renderAdminTests(container) {
           const ws = wb.Sheets[wb.SheetNames[0]];
           const raw = XLSX.utils.sheet_to_json(ws, { header: 1 });
 
-          // Skip header row
-          const rows = raw.slice(1).filter(r => r[0]);
-          const studentMap = Object.create(null);
-          students.forEach(s => { studentMap[s.registrationNo] = s; });
-
-          parsedData = rows.map(r => {
-            const id = String(r[0]).trim();
-            const marks = String(r[1] ?? '').trim() ? Number(r[1]) : NaN;
-            const found = studentMap[id];
-            const exam = tests.find(t => t.id === testId);
-            const valid = found && Number.isFinite(marks) && marks >= 0 && marks <= (exam?.maxMarks ?? exam?.totalMarks ?? 100);
-            return { studentId: id, marks: isNaN(marks) ? null : marks, valid, studentUid: found?.uid, studentName: found?.fullName };
-          });
+          parsedData=legacyRows(raw,students,expected);
 
           // Show preview
-          dropzone.style.display = 'none';
+          dropzone.querySelector('.file-dropzone-text').textContent='Choose a different workbook';
           const previewEl = document.getElementById('marks-preview');
           previewEl.style.display = 'block';
 
@@ -348,6 +368,7 @@ export async function renderAdminTests(container) {
 
           document.getElementById('confirm-upload').disabled = validCount === 0;
         } catch (err) {
+          if(!dropzone.isConnected||request!==sequence)return;
           showToast('Failed to parse Excel file: ' + err.message, 'error');
         }
       };
@@ -356,6 +377,7 @@ export async function renderAdminTests(container) {
 
     // Confirm & save marks
     document.getElementById('confirm-upload').addEventListener('click', async () => {
+      if(busy)return;
       const validData = parsedData.filter(d => d.valid);
       if (validData.length === 0) return;
 
@@ -366,34 +388,20 @@ export async function renderAdminTests(container) {
       const progressFill = document.getElementById('progress-fill');
 
       try {
-        // Hide results and remove stale rankings before any chunk is written.
-        const exam = db.collection('batches').doc(batch).collection('tests').doc(testId);
-        const hide = db.batch();
-        hide.update(exam, {locked:false,ranksShared:false});
-        hide.delete(exam.collection('rankings').doc('published'));
-        await hide.commit();
-        // Batch write marks
-        const batchSize = 100;
-        let saved = 0;
-        for (let i = 0; i < validData.length; i += batchSize) {
-          const chunk = validData.slice(i, i + batchSize);
-          const writeBatch = db.batch();
-          chunk.forEach(d => {
-            const ref = db.collection('batches').doc(batch).collection('tests').doc(testId).collection('marks').doc(d.studentUid);
-            writeBatch.set(ref, { studentId: d.studentId, marks: d.marks, studentName: d.studentName });
-          });
-          await writeBatch.commit();
-          saved += chunk.length;
-          progressFill.style.width = `${(saved / validData.length) * 100}%`;
-        }
-
-        // Update marks count and ensure results stay hidden until admin publishes
-        await db.collection('batches').doc(batch).collection('tests').doc(testId).update({ marksCount: validData.length, locked: false });
-
+        busy=true;
+        const exam=db.collection('batches').doc(batch).collection('tests').doc(testId);
+        const index=rosterByIndex(await approvedStudents(batch));
+        if(validData.some(r=>index.get(r.studentId)?.uid!==r.studentUid))throw Error('Roster changed. Refresh and retry.');
+        if(!btn.isConnected||store.get('selectedBatch')!==batch)return;
+        await saveLegacy(db,exam,expected,validData);
+        const saved=validData.length;
+        progressFill.style.width='100%';
+        busy=false;
         showToast(`${saved} marks saved successfully!`, 'success');
         closeModal();
         loadTests();
       } catch (err) {
+        busy=false;
         showToast('Failed to save marks: ' + err.message, 'error');
         btn.disabled = false;
         btn.textContent = 'Confirm & Save';
@@ -663,7 +671,7 @@ export async function renderAdminTests(container) {
       document.querySelectorAll('#category-tabs .tab').forEach(t => t.classList.remove('active'));
       tab.classList.add('active');
       currentCategory = tab.dataset.cat;
-      loadTests();
+      loadTests(false);
     });
   });
 

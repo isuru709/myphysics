@@ -7,7 +7,7 @@ export async function publishPhysics(db, ref, shareBatch = null) {
   const token = ref.collection('history').doc().id;
   const paper = await db.runTransaction(async tx => {
     const exam = (await tx.get(ref)).data();
-    if (exam?.locked !== false || exam.engine !== 3) throw new Error('Refresh the exam list.');
+    if (exam?.archived || exam?.locked !== false || exam.engine !== 3) throw new Error('Refresh the exam list.');
     tx.update(ref, {reviewToken:token});
     return exam;
   });

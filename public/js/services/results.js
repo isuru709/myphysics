@@ -1,6 +1,7 @@
 import { calculateScore, hasScoring } from './scoring.js';
 export const published = batch => batch.collection('tests').where('locked', '==', true);
 export function canImport(role, permission, test) {
+  if(test?.archived)return false;
   if (test?.parts && (test.locked || test.reviewToken)) return false;
   return role === 'admin' || (['instructor','sub-teacher'].includes(role) &&
     permission === true && test?.locked === false && !!test.parts);

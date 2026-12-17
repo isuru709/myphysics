@@ -4,7 +4,7 @@
 
 class Router {
     constructor() {
-        this.routes = {};
+        this.routes = Object.create(null);
         this.currentRoute = null;
         this.beforeEach = null;
         window.addEventListener('hashchange', () => this.resolve());
@@ -24,14 +24,9 @@ class Router {
 
     resolve() {
         const hash = window.location.hash.slice(1) || '/login';
-        const [path, queryString] = hash.split('?');
-        const params = {};
-        if (queryString) {
-            queryString.split('&').forEach(p => {
-                const [k, v] = p.split('=');
-                params[decodeURIComponent(k)] = decodeURIComponent(v || '');
-            });
-        }
+        const split=hash.indexOf('?');
+        const path=split<0?hash:hash.slice(0,split);
+        const params=Object.fromEntries(new URLSearchParams(split<0?'':hash.slice(split+1)));
 
         if (this.beforeEach) {
             const allowed = this.beforeEach(path, this.currentRoute);

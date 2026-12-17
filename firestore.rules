@@ -22,6 +22,9 @@ service cloud.firestore {
         && text(d.get('guardianName',''),120) && text(d.get('guardianRelation',''),60)
         && text(d.get('guardianContact',''),32);
     }
+    function openYear(year) {
+      return get(/databases/$(database)/documents/batches/$(year)).data.get('registrationClosed',false) == false;
+    }
     function registration(d) {
       return personal(d) && text(d.get('district',''),80) && text(d.get('stream',''),80)
         && text(d.get('nic',''),32) && d.alYear is string && d.alYear.matches('[0-9]{4}')
@@ -53,6 +56,8 @@ service cloud.firestore {
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.role == 'student' && request.resource.data.status == 'pending'
         && registration(request.resource.data)
+        && (openYear(request.resource.data.alYear) ||
+          get(/databases/$(database)/documents/pendingRegistrations/$(uid)).data.alYear == request.resource.data.alYear)
         && request.resource.data.keys().hasOnly(['role','status','email','fullName','alYear','stream',
           'district','registrationNo','nic','school','hometown','guardianName','guardianRelation',
           'guardianContact','profilePhotoUrl','createdAt'])) || admin();
@@ -64,7 +69,7 @@ service cloud.firestore {
     match /pendingRegistrations/{uid} {
       allow get, delete: if self(uid) || admin();
       allow create: if self(uid) && request.resource.data.email == request.auth.token.email
-        && registration(request.resource.data)
+        && registration(request.resource.data) && openYear(request.resource.data.alYear)
         && !exists(/databases/$(database)/documents/users/$(uid))
         && request.resource.data.keys().hasOnly(['email','fullName','alYear','stream','district',
           'registrationNo','nic','school','hometown','guardianName','guardianRelation','guardianContact','createdAt']);
@@ -83,12 +88,15 @@ service cloud.firestore {
     match /batches/{batchId} {
       // Batch labels are needed before sign-in. Store no private data in batch documents.
       allow read: if true;
-      allow write: if admin();
+      allow create,update: if admin();
       function assigned(p) { return batchId in p.get('assignedBatches',[]); }
       function batchStaff() { return admin() || (teacher() && assigned(profile())); }
       function marksAccess() {
         let p = profile();
         return editor(p) && (p.role == 'admin' || assigned(p));
+      }
+      match /registrationClaims/{key} {
+        allow read,write: if admin();
       }
       match /roster/{uid} {
         allow read: if batchStaff();
@@ -216,7 +224,7 @@ service cloud.firestore {
           return get(/databases/$(database)/documents/batches/$(batchId)/tests/$(testId)).data;
         }
         function ownResult(uid) { return self(uid) && learner() && exam().locked == true; }
-        function target(p) { return roleIn(p,['student']) && p.alYear == batchId; }
+        function target(p,index) { return roleIn(p,['student']) && p.alYear == batchId && p.registrationNo == index; }
         function validActor(h, uid, part) {
           return h.actorUid == request.auth.uid && h.timestamp == request.time
             && h.studentUid == uid && h.partId == part
@@ -230,8 +238,8 @@ service cloud.firestore {
           let p = profile();
           let test = exam();
           return editor(p) && (p.role == 'admin' || assigned(p)) && test.locked == false && test.get('reviewToken',null) == null
-            && part in test.parts
-            && target(get(/databases/$(database)/documents/users/$(uid)).data)
+            && test.get('archived',false) == false && part in test.parts
+            && target(get(/databases/$(database)/documents/users/$(uid)).data,data.studentId)
             && data.keys().hasOnly(['studentId','studentName','fields','updatedAt','historyId'])
             && data.studentId is string && data.studentName is string
             && validFields(data.fields,test.parts[part].fields,part)
@@ -239,10 +247,11 @@ service cloud.firestore {
             && matchingHistory(getAfter(/databases/$(database)/documents/batches/$(batchId)/tests/$(testId)/history/$(data.historyId)).data,uid,part,data.fields);
         }
         allow read: if marksAccess() || (learner() && resource.data.locked == true);
-        allow write: if admin();
+        allow create, update: if admin() && (request.resource.data.get('archived',false) == false ||
+          (request.resource.data.locked == false && request.resource.data.ranksShared == false));
         match /marks/{uid} {
           allow read: if marksAccess() || ownResult(uid);
-          allow create, update: if admin() && !('parts' in exam())
+          allow create, update: if admin() && !('parts' in exam()) && exam().get('locked',false) == false && exam().get('archived',false) == false
             && request.resource.data.marks is number && request.resource.data.marks >= 0
             && request.resource.data.marks <= exam().get('maxMarks', exam().get('totalMarks',100));
           allow delete: if admin();
@@ -250,7 +259,6 @@ service cloud.firestore {
         match /parts/{part}/marks/{uid} {
           allow read: if marksAccess() || ownResult(uid);
           allow create, update: if markWrite(uid,part,request.resource.data);
-          allow delete: if admin();
         }
         match /history/{id} {
           function linked(h) {

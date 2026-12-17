@@ -43,32 +43,36 @@ export async function renderAdminDashboard(container) {
     </div>
   `));
   attachLayoutListeners();
-  loadDashboardData(batch);
+  await loadDashboardData(batch,container.querySelector('#stat-cards').parentElement);
 }
 
-async function loadDashboardData(batch) {
+async function loadDashboardData(batch,root) {
+  const byId=id=>root.querySelector('#'+id);
   try {
     // Single fetch of all students for this batch (avoids composite index needs)
     const allUsersSnap = await db.collection('users')
       .where('role', '==', 'student')
       .where('alYear', '==', batch)
       .get();
+    if(!root.isConnected)return;
     const allStudents = allUsersSnap.docs.map(d => ({ ...d.data(), uid: d.id }));
 
     // Client-side counting
-    const approved = allStudents.filter(s => s.status === 'approved');
+    const approved = allStudents.filter(s => s.status === 'approved' && !s.banned);
     const pending = allStudents.filter(s => s.status === 'pending');
-    document.getElementById('stat-students').textContent = approved.length;
-    document.getElementById('stat-pending').textContent = pending.length;
+    byId('stat-students').textContent = approved.length;
+    byId('stat-pending').textContent = pending.length;
 
     // Count tests
     const testsSnap = await db.collection('batches').doc(batch).collection('tests').get();
-    document.getElementById('stat-tests').textContent = testsSnap.size;
+    if(!root.isConnected)return;
+    byId('stat-tests').textContent = testsSnap.docs.filter(d=>!d.data().archived).length;
 
     // Count open doubts
     const doubtsSnap = await db.collection('batches').doc(batch).collection('doubts')
-      .where('status', '==', 'open').get();
-    document.getElementById('stat-doubts').textContent = doubtsSnap.size;
+      .get();
+    if(!root.isConnected)return;
+    byId('stat-doubts').textContent = doubtsSnap.docs.filter(d=>d.data().status==='open').length;
 
     // Recent registrations (sort client-side to avoid composite index)
     const sorted = allStudents
@@ -80,7 +84,7 @@ async function loadDashboardData(batch) {
       })
       .slice(0, 5);
 
-    const recentList = document.getElementById('recent-students');
+    const recentList = byId('recent-students');
     if (sorted.length === 0) {
       recentList.innerHTML = '<div class="empty-state" style="padding:1rem;"><p class="text-muted" style="font-size:var(--fs-sm);">No students yet</p></div>';
     } else {
@@ -96,13 +100,13 @@ async function loadDashboardData(batch) {
               <div style="font-size:var(--fs-xs);color:var(--neutral-500);">${display(d.registrationNo || '')} · ${display(d.stream || '')}</div>
             </div>
           </div>
-          <span class="badge ${statusClass}">${d.status}</span>
+          <span class="badge ${statusClass}">${display(d.status)}</span>
         </div>`;
       }).join(''));
     }
 
     // Recent doubts (simple fetch, no orderBy to avoid index)
-    const recentDoubtsSnap = await db.collection('batches').doc(batch).collection('doubts').get();
+    const recentDoubtsSnap = doubtsSnap;
     const allDoubts = recentDoubtsSnap.docs.map(d => d.data());
     const recentDoubts = allDoubts
       .filter(d => d.createdAt)
@@ -113,7 +117,7 @@ async function loadDashboardData(batch) {
       })
       .slice(0, 5);
 
-    const doubtsList = document.getElementById('recent-doubts');
+    const doubtsList = byId('recent-doubts');
     if (recentDoubts.length === 0) {
       doubtsList.innerHTML = '<div class="empty-state" style="padding:1rem;"><p class="text-muted" style="font-size:var(--fs-sm);">No doubts yet</p></div>';
     } else {
@@ -122,22 +126,22 @@ async function loadDashboardData(batch) {
         return `<div style="padding:8px 0;border-bottom:1px solid var(--glass-border);">
           <div style="display:flex;justify-content:space-between;align-items:center;">
             <span style="font-size:var(--fs-sm);font-weight:500;">${display(d.studentName || 'Student')}</span>
-            <span class="badge ${statusClass}">${d.status}</span>
+            <span class="badge ${statusClass}">${display(d.status)}</span>
           </div>
           <p style="font-size:var(--fs-xs);color:var(--neutral-400);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${display(d.text || '')}</p>
         </div>`;
       }).join(''));
     }
   } catch (error) {
-    console.error('Dashboard load error:', error);
+    if(!root.isConnected)return;
     // Show error state instead of infinite loading
     const isPermission = error.message?.includes('permission') || error.code === 'permission-denied';
-    document.getElementById('stat-students').textContent = '0';
-    document.getElementById('stat-pending').textContent = '0';
-    document.getElementById('stat-tests').textContent = '0';
-    document.getElementById('stat-doubts').textContent = '0';
-    const recentList = document.getElementById('recent-students');
-    const doubtsList = document.getElementById('recent-doubts');
+    byId('stat-students').textContent = '—';
+    byId('stat-pending').textContent = '—';
+    byId('stat-tests').textContent = '—';
+    byId('stat-doubts').textContent = '—';
+    const recentList = byId('recent-students');
+    const doubtsList = byId('recent-doubts');
     if (isPermission) {
       const errHtml = `<div style="padding:1rem;background:rgba(255,107,107,0.1);border:1px solid rgba(255,107,107,0.3);border-radius:var(--radius-md);font-size:var(--fs-sm);color:var(--error-400);">
               ⚠️ <strong>Access Denied.</strong><br>
