@@ -14,19 +14,49 @@ service cloud.firestore {
       return active(p) && (p.role == 'admin' ||
         (p.role in ['instructor','sub-teacher'] && p.get('canEditMarks',false) == true));
     }
-    function marksAccess() { return request.auth != null && editor(profile()); }
+
+    function text(v,n) { return v is string && v.size() <= n && !v.matches('.*[<>].*'); }
+    function personal(d) {
+      return text(d.fullName,120) && d.fullName.size() > 0
+        && text(d.get('school',''),150) && text(d.get('hometown',''),100)
+        && text(d.get('guardianName',''),120) && text(d.get('guardianRelation',''),60)
+        && text(d.get('guardianContact',''),32);
+    }
+    function registration(d) {
+      return personal(d) && text(d.get('district',''),80) && text(d.get('stream',''),80)
+        && text(d.get('nic',''),32) && d.alYear is string && d.alYear.matches('[0-9]{4}')
+        && d.registrationNo is string && d.registrationNo.matches('[a-zA-Z0-9][a-zA-Z0-9 ./_-]{0,39}')
+        && d.get('profilePhotoUrl','') == '';
+    }
+    function cellOK(fields,config,key) {
+      let cell = fields.get(key, {});
+      let mark = cell.get('mark',null);
+      let state = cell.get('status','');
+      return !(key in fields) || (cell.keys().hasOnly(['mark','status']) &&
+        (state == 'scored' ? (mark is number && mark >= 0 && mark <= config[key].max) :
+          (state in ['pending','absent'] && cell.mark == null)));
+    }
+    function validFields(f,c,part) {
+      return f is map && f.size() > 0 && f.keys().hasOnly(c.keys()) && (
+        (part == 'mcq' && f.keys().hasOnly(['mcq_marks']) && cellOK(f,c,'mcq_marks')) ||
+        (part == 'se' && f.keys().hasOnly(['Q1','Q2','Q3','Q4'])
+          && cellOK(f,c,'Q1') && cellOK(f,c,'Q2') && cellOK(f,c,'Q3') && cellOK(f,c,'Q4')) ||
+        (part == 'essay' && f.keys().hasOnly(['Q5','Q6','Q7','Q8','Q9_A','Q9_B','Q10_A','Q10_B'])
+          && cellOK(f,c,'Q5') && cellOK(f,c,'Q6') && cellOK(f,c,'Q7') && cellOK(f,c,'Q8')
+          && cellOK(f,c,'Q9_A') && cellOK(f,c,'Q9_B') && cellOK(f,c,'Q10_A') && cellOK(f,c,'Q10_B')));
+    }
 
     match /users/{uid} {
       allow get: if self(uid);
-      allow read: if admin() || (teacher() && resource.data.role == 'student');
+      allow read: if admin();
       allow create: if (self(uid) && request.auth.token.email_verified == true
         && request.resource.data.email == request.auth.token.email
         && request.resource.data.role == 'student' && request.resource.data.status == 'pending'
-        && request.resource.data.alYear is string && request.resource.data.registrationNo is string
+        && registration(request.resource.data)
         && request.resource.data.keys().hasOnly(['role','status','email','fullName','alYear','stream',
           'district','registrationNo','nic','school','hometown','guardianName','guardianRelation',
           'guardianContact','profilePhotoUrl','createdAt'])) || admin();
-      allow update: if self(uid) && student(resource.data)
+      allow update: if self(uid) && student(resource.data) && personal(request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'fullName','school','hometown','guardianName','guardianRelation','guardianContact']);
       allow update, delete: if admin();
@@ -34,6 +64,7 @@ service cloud.firestore {
     match /pendingRegistrations/{uid} {
       allow get, delete: if self(uid) || admin();
       allow create: if self(uid) && request.resource.data.email == request.auth.token.email
+        && registration(request.resource.data)
         && !exists(/databases/$(database)/documents/users/$(uid))
         && request.resource.data.keys().hasOnly(['email','fullName','alYear','stream','district',
           'registrationNo','nic','school','hometown','guardianName','guardianRelation','guardianContact','createdAt']);
@@ -53,35 +84,63 @@ service cloud.firestore {
       // Batch labels are needed before sign-in. Store no private data in batch documents.
       allow read: if true;
       allow write: if admin();
+      function assigned(p) { return batchId in p.get('assignedBatches',[]); }
+      function batchStaff() { return admin() || (teacher() && assigned(profile())); }
+      function marksAccess() {
+        let p = profile();
+        return editor(p) && (p.role == 'admin' || assigned(p));
+      }
+      match /roster/{uid} {
+        allow read: if batchStaff();
+        function mirrorsProfile(p, row) {
+          return enrolled(p) && row.fullName == p.fullName && row.registrationNo == p.registrationNo;
+        }
+        allow create, update: if (admin() || (self(uid) && mirrorsProfile(
+          getAfter(/databases/$(database)/documents/users/$(uid)).data,request.resource.data)))
+          && request.resource.data.keys().hasOnly(['fullName','registrationNo'])
+          && request.resource.data.fullName is string && request.resource.data.registrationNo is string;
+        allow delete: if admin();
+      }
       function enrolled(p) { return student(p) && p.alYear == batchId; }
       function learner() { return request.auth != null && enrolled(profile()); }
-      function member() { return staff() || learner(); }
+      function targetStudent(uid) {
+        let p = get(/databases/$(database)/documents/users/$(uid)).data;
+        return roleIn(p,['student']) && p.alYear == batchId;
+      }
+      function member() { return batchStaff() || learner(); }
 
       match /doubts/{id} {
-        allow read: if staff() || (learner() && resource.data.studentUid == request.auth.uid);
+        allow read: if batchStaff() || (learner() && resource.data.studentUid == request.auth.uid);
         allow create: if learner() && request.resource.data.studentUid == request.auth.uid
-          && request.resource.data.status == 'open' && request.resource.data.text is string
+          && request.resource.data.status == 'open' && request.resource.data.text is string && request.resource.data.text.size() <= 5000 && request.resource.data.text.size() > 0
+          && request.resource.data.studentName == profile().fullName && request.resource.data.imageUrl == ''
           && request.resource.data.keys().hasOnly(['studentUid','studentName','text','imageUrl','status','createdAt']);
-        allow update: if staff();
+        allow update: if batchStaff() && request.resource.data.status in ['open','resolved']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
         allow delete: if admin();
         match /replies/{reply} {
-          allow read: if staff() || (learner() &&
+          allow read: if batchStaff() || (learner() &&
             get(/databases/$(database)/documents/batches/$(batchId)/doubts/$(id)).data.studentUid == request.auth.uid);
-          allow create, update: if staff();
+          allow create: if batchStaff() && request.resource.data.authorUid == request.auth.uid
+            && request.resource.data.authorRole == profile().role && request.resource.data.imageUrl == ''
+            && request.resource.data.text is string && request.resource.data.text.size() > 0
+            && request.resource.data.text.size() <= 5000
+            && request.resource.data.keys().hasOnly(['text','imageUrl','authorUid','authorRole','createdAt']);
           allow delete: if admin();
         }
       }
       match /homework/{id} {
         allow read: if member();
-        allow write: if staff();
+        allow write: if batchStaff();
         match /completions/{uid} {
-          allow read: if staff() || (learner() && self(uid));
-          allow write: if staff();
+          allow read: if batchStaff() || (learner() && self(uid));
+          allow create, update: if batchStaff() && targetStudent(uid);
+          allow delete: if admin();
         }
       }
       match /materials/{id} {
         allow read: if member();
-        allow write: if staff();
+        allow write: if batchStaff();
       }
       match /{kind}/{item} {
         allow read: if kind in ['videos','articles','flyers','settings'] && member();
@@ -97,36 +156,46 @@ service cloud.firestore {
         function validActor(h, uid, part) {
           return h.actorUid == request.auth.uid && h.timestamp == request.time
             && h.studentUid == uid && h.partId == part
-            && h.action in ['import','manual_correction'] && h.changes is map;
+            && h.action in ['import','manual_correction'] && h.changes is map
+            && h.keys().hasOnly(['actorUid','timestamp','studentUid','partId','action','changes']);
         }
-        function draftWrite(uid,part,data) {
-          return teacher() && marksAccess() && exam().locked == false
-            && part in ['mcq','se','essay'] && part in exam().parts
+        function matchingHistory(h,uid,part,fields) {
+          return validActor(h,uid,part) && h.changes == fields;
+        }
+        function markWrite(uid,part,data) {
+          let p = profile();
+          let test = exam();
+          return editor(p) && (p.role == 'admin' || (assigned(p) && test.locked == false))
+            && part in test.parts
             && target(get(/databases/$(database)/documents/users/$(uid)).data)
             && data.keys().hasOnly(['studentId','studentName','fields','updatedAt','historyId'])
-            && data.fields is map && data.fields.keys().hasOnly(exam().parts[part].fields.keys())
-            && data.updatedAt == request.time && data.historyId is string
-            && validActor(getAfter(/databases/$(database)/documents/batches/$(batchId)/tests/$(testId)/history/$(data.historyId)).data,uid,part);
+            && data.studentId is string && data.studentName is string
+            && validFields(data.fields,test.parts[part].fields,part)
+            && data.updatedAt == request.time && data.historyId is string && data.historyId.matches('[a-zA-Z0-9_-]{1,128}')
+            && matchingHistory(getAfter(/databases/$(database)/documents/batches/$(batchId)/tests/$(testId)/history/$(data.historyId)).data,uid,part,data.fields);
         }
         allow read: if marksAccess() || (learner() && resource.data.locked == true);
         allow write: if admin();
         match /marks/{uid} {
           allow read: if marksAccess() || ownResult(uid);
-          allow write: if admin();
+          allow create, update: if admin() && !('parts' in exam())
+            && request.resource.data.marks is number && request.resource.data.marks >= 0
+            && request.resource.data.marks <= exam().get('maxMarks', exam().get('totalMarks',100));
+          allow delete: if admin();
         }
         match /parts/{part}/marks/{uid} {
           allow read: if marksAccess() || ownResult(uid);
-          allow create, update: if admin() || draftWrite(uid,part,request.resource.data);
+          allow create, update: if markWrite(uid,part,request.resource.data);
           allow delete: if admin();
         }
         match /history/{id} {
           function linked(h) {
             return h.partId in ['mcq','se','essay'] && h.studentUid is string
-              && validActor(h,h.studentUid,h.partId)
+              && h.actorUid == request.auth.uid && h.timestamp == request.time
               && getAfter(/databases/$(database)/documents/batches/$(batchId)/tests/$(testId)/parts/$(h.partId)/marks/$(h.studentUid)).data.historyId == id;
           }
           allow read: if admin();
-          allow create: if admin() || (marksAccess() && exam().locked == false && linked(request.resource.data));
+          allow create: if marksAccess() && linked(request.resource.data);
         }
         match /rankings/{id} {
           allow get: if admin() || (learner() && id == 'published' && exam().locked == true);

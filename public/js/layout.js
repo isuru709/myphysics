@@ -1,3 +1,5 @@
+import { renderMarkup } from './services/render.js';
+import { allowedYears } from './services/access.js';
 // ================================================
 // Layout Components - Physics LMS
 // ================================================
@@ -54,7 +56,7 @@ const teacherMenu = [
     },
     {
         section: 'Students', items: [
-            { icon: '👥', label: 'Pending Students', path: '/teacher/students' },
+            { icon: '👥', label: 'Class Roster', path: '/teacher/students' },
             { icon: '📚', label: 'Homework', path: '/teacher/homework' },
             { icon: '📁', label: 'Course Materials', path: '/teacher/materials' },
         ]
@@ -249,13 +251,13 @@ export function attachLayoutListeners() {
     if (batchSelect) {
         db.collection('batches').get().then(snap => {
             const currentBatch = store.get('selectedBatch');
-            const batches = snap.docs.map(doc => doc.id).sort();
-            batchSelect.innerHTML = batches.map(b => `<option value="${b}" ${b === currentBatch ? 'selected' : ''}>${b}</option>`).join('');
+            const batches = allowedYears(store.get('userProfile'), snap.docs.map(doc => doc.id).sort());
+            renderMarkup(batchSelect, batches.map(b => `<option value="${b}" ${b === currentBatch ? 'selected' : ''}>${b}</option>`).join(''));
         }).catch(err => console.error('Failed to load batch options for topbar', err));
 
         batchSelect.addEventListener('change', (e) => {
             store.set('selectedBatch', e.target.value);
-            localStorage.setItem('selectedBatch', e.target.value);
+            sessionStorage.setItem('selectedBatch', e.target.value);
             // Re-render current page
             router.resolve();
         });

@@ -1,3 +1,5 @@
+import { display } from '../../services/results.js';
+import { renderMarkup } from '../../services/render.js';
 // ================================================
 // Admin - Homework Management - Physics LMS
 // ================================================
@@ -8,7 +10,7 @@ import { showToast, confirmDialog, formatDate, starRatingHTML, debounce } from '
 
 export async function renderAdminHomework(container) {
   const batch = store.get('selectedBatch');
-  container.innerHTML = renderDashboardLayout('Homework', `
+  renderMarkup(container, renderDashboardLayout('Homework', `
     <div class="page-header">
       <div>
         <h1>📚 Homework Management</h1>
@@ -46,7 +48,7 @@ export async function renderAdminHomework(container) {
       <div id="hw-student-result"></div>
     </div>
     <div id="hw-modal-container"></div>
-  `);
+  `));
   attachLayoutListeners();
 
   let homeworks = [];
@@ -59,15 +61,15 @@ export async function renderAdminHomework(container) {
       renderHomeworks();
       // Populate homework select
       const select = document.getElementById('hw-select');
-      select.innerHTML = homeworks.map(h => `<option value="${h.id}">${h.title}</option>`).join('');
+      renderMarkup(select, homeworks.map(h => `<option value="${h.id}">${display(h.title)}</option>`).join(''));
     } catch (err) {
       console.error('Homework load error:', err);
       const isPermission = err.message?.includes('permission');
-      document.getElementById('homework-list').innerHTML = `<div style="padding:2rem;text-align:center;">
+      renderMarkup(document.getElementById('homework-list'), `<div style="padding:2rem;text-align:center;">
               <div style="font-size:2rem;margin-bottom:0.5rem;">${isPermission ? '🔒' : '❌'}</div>
               <div style="font-size:var(--fs-sm);color:var(--error-400);font-weight:600;">${isPermission ? 'Firestore Permission Denied' : 'Failed to load homework'}</div>
               ${isPermission ? '<p style="font-size:var(--fs-xs);color:var(--neutral-400);margin-top:0.5rem;">Access Denied. Ensure your session is valid.</p>' : ''}
-            </div>`;
+            </div>`);
     }
   }
 
@@ -77,17 +79,17 @@ export async function renderAdminHomework(container) {
       el.innerHTML = '<div class="empty-state"><div class="empty-state-icon">📚</div><div class="empty-state-title">No homework created</div></div>';
       return;
     }
-    el.innerHTML = homeworks.map(h => `
+    renderMarkup(el, homeworks.map(h => `
       <div class="homework-card mb-4">
         <div class="homework-status-icon pending">📚</div>
         <div style="flex:1;">
-          <h4 style="font-size:var(--fs-base);">${h.title}</h4>
+          <h4 style="font-size:var(--fs-base);">${display(h.title)}</h4>
           <p style="font-size:var(--fs-xs);color:var(--neutral-400);margin-top:2px;">${h.description || ''}</p>
           <p style="font-size:var(--fs-xs);color:var(--neutral-500);margin-top:4px;">Due: ${formatDate(h.dueDate)} · Created: ${formatDate(h.createdAt)}</p>
         </div>
         <button class="btn btn-ghost btn-sm delete-hw" data-id="${h.id}">🗑️</button>
       </div>
-    `).join('');
+    `).join(''));
 
     el.querySelectorAll('.delete-hw').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -219,12 +221,12 @@ export async function renderAdminHomework(container) {
     const compDoc = await db.collection('batches').doc(batch).collection('homework').doc(hwId).collection('completions').doc(student.uid).get();
     const completion = compDoc.exists ? compDoc.data() : null;
 
-    resultEl.innerHTML = `
+    renderMarkup(resultEl, `
       <div style="display:flex;align-items:center;gap:1rem;padding:1rem;background:var(--glass-bg);border-radius:var(--radius-md);border:1px solid var(--glass-border);">
         <div class="user-avatar" style="width:44px;height:44px;">${student.profilePhotoUrl ? `<img src="${student.profilePhotoUrl}">` : (student.fullName || '?')[0]}</div>
         <div style="flex:1;">
-          <div style="font-weight:600;">${student.fullName}</div>
-          <div style="font-size:var(--fs-xs);color:var(--neutral-400);">${student.registrationNo} · ${student.stream}</div>
+          <div style="font-weight:600;">${display(student.fullName)}</div>
+          <div style="font-size:var(--fs-xs);color:var(--neutral-400);">${display(student.registrationNo)} · ${display(student.stream)}</div>
         </div>
         <div style="display:flex;align-items:center;gap:1rem;">
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:var(--fs-sm);">
@@ -234,7 +236,7 @@ export async function renderAdminHomework(container) {
           <div id="hw-stars">${starRatingHTML(completion?.rating || 0, false, 'hw-rating')}</div>
           <button class="btn btn-primary btn-sm" id="save-completion">Save</button>
         </div>
-      </div>`;
+      </div>`);
 
     // Star rating interaction
     document.querySelectorAll('#hw-stars .star').forEach(star => {

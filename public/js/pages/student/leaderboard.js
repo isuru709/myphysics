@@ -1,3 +1,4 @@
+import { renderMarkup } from '../../services/render.js';
 import { published, aliasFor, standings } from '../../services/results.js';
 // ================================================
 // Student Leaderboard - Physics LMS
@@ -17,7 +18,7 @@ const CATEGORIES = [
 export async function renderStudentLeaderboard(container) {
   const profile = store.get('userProfile');
   const batch = profile?.alYear;
-  container.innerHTML = renderDashboardLayout('Leaderboard', `
+  renderMarkup(container, renderDashboardLayout('Leaderboard', `
     <div class="page-header"><h1>🏆 Leaderboard</h1></div>
     <div class="filter-bar">
       <div class="form-group">
@@ -51,7 +52,7 @@ export async function renderStudentLeaderboard(container) {
         <tbody id="lb-tbody"><tr><td colspan="5" style="text-align:center;padding:2rem;">Select filters and click Apply</td></tr></tbody>
       </table>
     </div>
-  `);
+  `));
   attachLayoutListeners();
 
   let allTests = [];
@@ -98,7 +99,7 @@ export async function renderStudentLeaderboard(container) {
       tbody.innerHTML = '<tr><td colspan="5"><div class="empty-state" style="padding:1rem;"><p class="text-muted">No published leaderboard for these filters.</p></div></td></tr>';
       return;
     }
-    tbody.innerHTML = ranked.map((s, i) => {
+    renderMarkup(tbody, ranked.map((s, i) => {
       const isMe = s.uid === myAlias;
       return `<tr class="${isMe ? 'highlight' : ''}">
         <td><span style="font-weight:700;${i === 0 ? 'color:var(--gold)' : i === 1 ? 'color:var(--silver)' : i === 2 ? 'color:var(--bronze)' : ''}">${s.rank <= 3 ? ['🥇', '🥈', '🥉'][s.rank-1] : '#' + s.rank}</span></td>
@@ -110,7 +111,7 @@ export async function renderStudentLeaderboard(container) {
         <td>${s.district}</td>
         <td style="font-weight:700;color:var(--white);">${s.avgMarks}</td>
       </tr>`;
-    }).join('');
+    }).join(''));
   }
 
   function renderSwingBar(top3) {
@@ -119,14 +120,14 @@ export async function renderStudentLeaderboard(container) {
     // For 1 student: just show as 1st
     if (top3.length === 1) {
       const s = top3[0];
-      el.innerHTML = `
+      renderMarkup(el, `
             <div class="swing-bar-item gold" style="--delay:0.1s">
               ${s.profilePhotoUrl ? `<img src="${s.profilePhotoUrl}" class="swing-bar-avatar" style="--delay:0.1s">` : `<div class="swing-bar-avatar" style="--delay:0.1s;display:flex;align-items:center;justify-content:center;background:var(--gradient-primary);font-weight:700;font-size:1.2rem;">${getInitials(s.fullName)}</div>`}
               <div class="swing-bar-name" style="--delay:0.1s">${s.fullName}</div>
               <div class="swing-bar-rank" style="--delay:0.1s">${s.avgMarks} marks</div>
               <div style="font-size:0.7rem;color:var(--neutral-400);--delay:0.1s">📍 ${s.district || ''}</div>
               <div class="swing-bar-bar" style="--delay:0.1s"><span class="swing-bar-crown">👑</span>#${s.rank}</div>
-            </div>`;
+            </div>`);
       return;
     }
     // For 2 students: show gold then silver
@@ -135,7 +136,7 @@ export async function renderStudentLeaderboard(container) {
       const cls = ['silver', 'gold'];
 
       const delays = ['0.3s', '0.1s'];
-      el.innerHTML = order.map((s, i) => `
+      renderMarkup(el, order.map((s, i) => `
             <div class="swing-bar-item ${cls[i]}" style="--delay:${delays[i]}">
               ${s.profilePhotoUrl ? `<img src="${s.profilePhotoUrl}" class="swing-bar-avatar" style="--delay:${delays[i]}">` : `<div class="swing-bar-avatar" style="--delay:${delays[i]};display:flex;align-items:center;justify-content:center;background:var(--gradient-primary);font-weight:700;font-size:1.2rem;">${getInitials(s.fullName)}</div>`}
               <div class="swing-bar-name" style="--delay:${delays[i]}">${s.fullName}</div>
@@ -143,7 +144,7 @@ export async function renderStudentLeaderboard(container) {
               <div style="font-size:0.7rem;color:var(--neutral-400);--delay:${delays[i]}">📍 ${s.district || ''}</div>
               <div class="swing-bar-bar" style="--delay:${delays[i]}">${cls[i] === 'gold' ? '<span class="swing-bar-crown">👑</span>' : ''}#${s.rank}</div>
             </div>
-            `).join('');
+            `).join(''));
       return;
     }
     // For 3 students: podium layout (2nd, 1st, 3rd)
@@ -151,7 +152,7 @@ export async function renderStudentLeaderboard(container) {
     const cls = ['silver', 'gold', 'bronze'];
 
     const delays = ['0.3s', '0.1s', '0.5s'];
-    el.innerHTML = order.map((s, i) => `
+    renderMarkup(el, order.map((s, i) => `
         <div class="swing-bar-item ${cls[i]}" style="--delay:${delays[i]}">
           ${s.profilePhotoUrl ? `<img src="${s.profilePhotoUrl}" class="swing-bar-avatar" style="--delay:${delays[i]}">` : `<div class="swing-bar-avatar" style="--delay:${delays[i]};display:flex;align-items:center;justify-content:center;background:var(--gradient-primary);font-weight:700;font-size:1.2rem;">${getInitials(s.fullName)}</div>`}
           <div class="swing-bar-name" style="--delay:${delays[i]}">${s.fullName}</div>
@@ -159,7 +160,7 @@ export async function renderStudentLeaderboard(container) {
           <div style="font-size:0.7rem;color:var(--neutral-400);--delay:${delays[i]}">📍 ${s.district || ''}</div>
           <div class="swing-bar-bar" style="--delay:${delays[i]}">${cls[i] === 'gold' ? '<span class="swing-bar-crown">👑</span>' : ''}#${s.rank}</div>
         </div>
-        `).join('');
+        `).join(''));
   }
 
   const refresh = () => calculate().catch(failed);

@@ -1,3 +1,6 @@
+import { display } from '../../services/results.js';
+import { renderMarkup } from '../../services/render.js';
+import { classRoster } from '../../services/roster.js';
 // ================================================
 // Teacher - Homework Completion - Physics LMS
 // ================================================
@@ -8,7 +11,7 @@ import { showToast, starRatingHTML } from '../../utils.js';
 
 export async function renderTeacherHomework(container) {
   const batch = store.get('selectedBatch');
-  container.innerHTML = renderDashboardLayout('Homework', `
+  renderMarkup(container, renderDashboardLayout('Homework', `
     <div class="page-header">
       <div>
         <h1>📚 Homework Completion</h1>
@@ -29,14 +32,14 @@ export async function renderTeacherHomework(container) {
       </div>
       <div id="t-hw-result"></div>
     </div>
-  `);
+  `));
   attachLayoutListeners();
 
   // Load homework list
   const hwSnap = await db.collection('batches').doc(batch).collection('homework')
     .orderBy('createdAt', 'desc').get();
   const homeworks = hwSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-  document.getElementById('t-hw-select').innerHTML = homeworks.map(h => `<option value="${h.id}">${h.title}</option>`).join('');
+  renderMarkup(document.getElementById('t-hw-select'), homeworks.map(h => `<option value="${h.id}">${display(h.title)}</option>`).join(''));
 
   async function searchStudent() {
     const regNo = document.getElementById('t-hw-search').value.trim();
@@ -46,8 +49,11 @@ export async function renderTeacherHomework(container) {
     const resultEl = document.getElementById('t-hw-result');
     resultEl.innerHTML = '<p class="text-muted" style="font-size:var(--fs-sm);">Searching...</p>';
 
-    const snap = await db.collection('users')
-      .where('role', '==', 'student').where('registrationNo', '==', regNo).where('alYear', '==', batch).limit(1).get();
+    const snap = await classRoster(batch).where('registrationNo','==',regNo).limit(2).get();
+    if (snap.size > 1) {
+      resultEl.textContent = 'Duplicate registration number. Contact the administrator.';
+      return;
+    }
     if (snap.empty) {
       resultEl.innerHTML = '<p style="color:var(--error-400);">Student not found</p>';
       return;
@@ -57,12 +63,12 @@ export async function renderTeacherHomework(container) {
       .collection('completions').doc(student.uid).get();
     const comp = compDoc.exists ? compDoc.data() : null;
 
-    resultEl.innerHTML = `
+    renderMarkup(resultEl, `
       <div style="display:flex;align-items:center;gap:1rem;padding:1rem;background:var(--glass-bg);border:1px solid var(--glass-border);border-radius:var(--radius-md);">
         <div class="user-avatar" style="width:44px;height:44px;">${student.profilePhotoUrl ? `<img src="${student.profilePhotoUrl}">` : (student.fullName || '?')[0]}</div>
         <div style="flex:1;">
-          <div style="font-weight:600;">${student.fullName}</div>
-          <div style="font-size:var(--fs-xs);color:var(--neutral-400);">${student.stream} · ${student.district}</div>
+          <div style="font-weight:600;">${display(student.fullName)}</div>
+          <div style="font-size:var(--fs-xs);color:var(--neutral-400);">${display(student.registrationNo)}</div>
         </div>
         <div style="display:flex;align-items:center;gap:1rem;">
           <label style="display:flex;align-items:center;gap:6px;font-size:var(--fs-sm);cursor:pointer;">
@@ -72,7 +78,7 @@ export async function renderTeacherHomework(container) {
           <div id="t-hw-stars">${starRatingHTML(comp?.rating || 0, false)}</div>
           <button class="btn btn-primary btn-sm" id="t-hw-save">Save</button>
         </div>
-      </div>`;
+      </div>`);
 
     document.querySelectorAll('#t-hw-stars .star').forEach(star => {
       star.addEventListener('click', () => {

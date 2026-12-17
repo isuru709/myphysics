@@ -1,3 +1,4 @@
+import { renderMarkup } from '../../services/render.js';
 import { published, myResult, display } from '../../services/results.js';
 // ================================================
 // Student Marks - Physics LMS
@@ -17,7 +18,7 @@ const CATEGORIES = [
 export async function renderStudentMarks(container) {
   const profile = store.get('userProfile');
   const batch = profile?.alYear;
-  container.innerHTML = renderDashboardLayout('My Marks', `
+  renderMarkup(container, renderDashboardLayout('My Marks', `
     <div class="page-header">
       <h1>📝 My Marks</h1>
     </div>
@@ -27,7 +28,7 @@ export async function renderStudentMarks(container) {
     <div id="marks-content">
       <div class="skeleton skeleton-card" style="height:200px;"></div>
     </div>
-  `);
+  `));
   attachLayoutListeners();
 
   let currentCategory = 'all';
@@ -62,7 +63,7 @@ export async function renderStudentMarks(container) {
         rows.push({name:display(test.name),marks:result.score,detail:display(result.detail)});
       }
       if (request !== version) return;
-      el.innerHTML = `
+      renderMarkup(el, `
       <div class="table-container">
         <table class="data-table">
           <thead><tr><th>#</th><th>Test Name</th><th>Marks</th></tr></thead>
@@ -101,7 +102,7 @@ export async function renderStudentMarks(container) {
           </div>
         </div>
       ` : ''}
-    `;
+    `);
     } catch (err) {
       console.error('Load marks error:', err);
       el.innerHTML = '<div class="empty-state"><div class="empty-state-icon">❌</div><div class="empty-state-title">Failed to load marks</div></div>';

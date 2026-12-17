@@ -1,3 +1,5 @@
+import { renderMarkup } from '../../services/render.js';
+import { classRoster } from '../../services/roster.js';
 // ================================================
 // Teacher Dashboard - Physics LMS
 // ================================================
@@ -7,7 +9,7 @@ import { renderDashboardLayout, attachLayoutListeners } from '../../layout.js';
 
 export async function renderTeacherDashboard(container) {
     const batch = store.get('selectedBatch');
-    container.innerHTML = renderDashboardLayout('Dashboard', `
+    renderMarkup(container, renderDashboardLayout('Dashboard', `
     <div class="page-header">
       <div>
         <h1>📊 Instructor Dashboard</h1>
@@ -15,7 +17,7 @@ export async function renderTeacherDashboard(container) {
       </div>
     </div>
     <div class="grid-3 mb-8">
-      <div class="stat-card"><div class="stat-icon orange">⏳</div><div><div class="stat-value" id="stat-pending">—</div><div class="stat-label">Pending Approvals</div></div></div>
+      <div class="stat-card"><div class="stat-icon orange">⏳</div><div><div class="stat-value" id="stat-pending">—</div><div class="stat-label">Active Students</div></div></div>
       <div class="stat-card"><div class="stat-icon cyan">❓</div><div><div class="stat-value" id="stat-doubts">—</div><div class="stat-label">Open Doubts</div></div></div>
       <div class="stat-card"><div class="stat-icon green">📚</div><div><div class="stat-value" id="stat-hw">—</div><div class="stat-label">Active Homework</div></div></div>
     </div>
@@ -23,16 +25,15 @@ export async function renderTeacherDashboard(container) {
       <h4 style="margin-bottom:1rem;">🔗 Quick Actions</h4>
       <div style="display:flex;gap:1rem;flex-wrap:wrap;">
         <a href="#/teacher/doubts" class="btn btn-primary">❓ View Doubts</a>
-        <a href="#/teacher/students" class="btn btn-secondary">👥 Pending Students</a>
+        <a href="#/teacher/students" class="btn btn-secondary">👥 Class Roster</a>
         <a href="#/teacher/homework" class="btn btn-secondary">📚 Homework</a>
       </div>
     </div>
-  `);
+  `));
     attachLayoutListeners();
 
     try {
-        const pendingSnap = await db.collection('users')
-            .where('role', '==', 'student').where('alYear', '==', batch).where('status', '==', 'pending').get();
+        const pendingSnap = await classRoster(batch).get();
         document.getElementById('stat-pending').textContent = pendingSnap.size;
 
         const doubtsSnap = await db.collection('batches').doc(batch).collection('doubts')

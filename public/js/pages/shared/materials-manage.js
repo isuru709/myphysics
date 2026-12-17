@@ -1,3 +1,4 @@
+import { renderMarkup } from '../../services/render.js';
 // ================================================
 // Course Materials Management (Admin/Instructor)
 // ================================================
@@ -39,7 +40,7 @@ export function renderMaterialsManage(container) {
     </div>
   `;
 
-  container.innerHTML = renderDashboardLayout('Manage Course Materials', content);
+  renderMarkup(container, renderDashboardLayout('Manage Course Materials', content));
   attachLayoutListeners();
   
   document.getElementById('add-material-form').addEventListener('submit', handleAddMaterial);
@@ -130,7 +131,7 @@ async function loadMaterials() {
     }
     html += '</div>';
     
-    container.innerHTML = html;
+    renderMarkup(container, html);
 
     // Attach delete listeners
     container.querySelectorAll('.delete-mat').forEach(btn => {
@@ -151,6 +152,6 @@ async function loadMaterials() {
     });
 
   } catch (err) {
-    container.innerHTML = `<div class="empty-state" style="color:var(--error-400);">Failed to load: ${err.message}</div>`;
+    renderMarkup(container, `<div class="empty-state" style="color:var(--error-400);">Failed to load: ${err.message}</div>`);
   }
 }

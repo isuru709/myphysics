@@ -1,3 +1,5 @@
+import { ExamService } from '../../services/exam-service.js';
+import { renderMarkup } from '../../services/render.js';
 // ================================================
 // Admin - Settings (Email & Password Change) - Physics LMS
 // ================================================
@@ -11,7 +13,7 @@ export async function renderAdminSettings(container) {
   const user = store.get('user');
   const profile = store.get('userProfile');
 
-  container.innerHTML = renderDashboardLayout('Settings', `
+  renderMarkup(container, renderDashboardLayout('Settings', `
     <div class="page-header">
       <div>
         <h1>⚙️ Account Settings</h1>
@@ -79,7 +81,7 @@ export async function renderAdminSettings(container) {
         <div id="migration-log" style="margin-top:1rem; font-family:monospace; font-size:12px; background:var(--neutral-800); padding:1rem; border-radius:4px; max-height:200px; overflow-y:auto; display:none;"></div>
       </div>
     </div>
-  `);
+  `));
   attachLayoutListeners();
 
   // Verify current email button (shown when not verified)
@@ -177,7 +179,7 @@ export async function renderAdminSettings(container) {
   const logEl = document.getElementById('migration-log');
   function logMsg(msg) {
      logEl.style.display = 'block';
-     logEl.innerHTML += `<div>${new Date().toLocaleTimeString()} - ${msg}</div>`;
+     renderMarkup(logEl, `<div>${new Date().toLocaleTimeString()} - ${msg}</div>`, true);
      logEl.scrollTop = logEl.scrollHeight;
   }
 
@@ -196,7 +198,7 @@ export async function renderAdminSettings(container) {
       // 1. Ensure canonical exam types exist
       logMsg('Step 1: Discovering and mapping exam types...');
       const typeMap = {};
-      const { ExamService } = await import('../../services/exam-service.js');
+
       const existingTypes = await ExamService.getAllExamTypes();
 
       for (const [key, label] of Object.entries(LEGACY_TYPES)) {

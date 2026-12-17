@@ -1,3 +1,5 @@
+import { renderMarkup } from '../../services/render.js';
+import { secureURL } from '../../services/access.js';
 // ================================================
 // Admin - Flyers Management - Physics LMS
 // ================================================
@@ -8,7 +10,7 @@ import { showToast, confirmDialog } from '../../utils.js';
 
 export async function renderAdminFlyers(container) {
   const batch = store.get('selectedBatch');
-  container.innerHTML = renderDashboardLayout('Flyers', `
+  renderMarkup(container, renderDashboardLayout('Flyers', `
     <div class="page-header">
       <div>
         <h1>📢 Dashboard Flyers</h1>
@@ -35,7 +37,7 @@ export async function renderAdminFlyers(container) {
     </div>
 
     <div id="flyer-modal-container"></div>
-  `);
+  `));
   attachLayoutListeners();
 
   let flyers = [];
@@ -68,14 +70,14 @@ export async function renderAdminFlyers(container) {
       return;
     }
     
-    tbody.innerHTML = flyers.map((f, index) => `
+    renderMarkup(tbody, flyers.map((f, index) => `
       <tr>
         <td style="font-weight: bold; color: var(--accent-400);">${f.order}</td>
         <td>
-          <div style="width: 80px; height: 50px; background-image: url('${f.imageUrl}'); background-size: cover; background-position: center; border-radius: 4px; border: 1px solid var(--glass-border);"></div>
+          <div style="width: 80px; height: 50px; background-image: url('${secureURL(f.imageUrl)}'); background-size: cover; background-position: center; border-radius: 4px; border: 1px solid var(--glass-border);"></div>
         </td>
         <td>${f.title || '<span style="color:var(--neutral-500);font-style:italic;">None</span>'}</td>
-        <td>${f.link ? `<a href="${f.link}" target="_blank" style="color:var(--cyan-400);text-decoration:none;">Link</a>` : '<span style="color:var(--neutral-500);font-style:italic;">None</span>'}</td>
+        <td>${f.link ? `<a href="${secureURL(f.link)}" target="_blank" style="color:var(--cyan-400);text-decoration:none;">Link</a>` : '<span style="color:var(--neutral-500);font-style:italic;">None</span>'}</td>
         <td>
           <div style="display:flex;gap:4px;">
             <button class="btn btn-ghost btn-sm move-up" data-id="${f.id}" ${index === 0 ? 'disabled' : ''}>⬆️</button>
@@ -84,7 +86,7 @@ export async function renderAdminFlyers(container) {
           </div>
         </td>
       </tr>
-    `).join('');
+    `).join(''));
 
     // Reorder up
     tbody.querySelectorAll('.move-up').forEach(btn => {
@@ -183,6 +185,7 @@ export async function renderAdminFlyers(container) {
       const title = document.getElementById('f-title').value.trim();
       const link = document.getElementById('f-link').value.trim();
 
+      if (!secureURL(imageUrl) || (link && !secureURL(link))) return showToast('Use valid HTTPS links for the image and destination.', 'warning');
       if (!imageUrl) {
         showToast('Image URL is required', 'error');
         return;

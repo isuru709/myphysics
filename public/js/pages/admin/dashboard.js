@@ -1,3 +1,5 @@
+import { display } from '../../services/results.js';
+import { renderMarkup } from '../../services/render.js';
 // ================================================
 // Admin Dashboard - Physics LMS
 // ================================================
@@ -8,7 +10,7 @@ import { showToast } from '../../utils.js';
 
 export async function renderAdminDashboard(container) {
   const batch = store.get('selectedBatch');
-  container.innerHTML = renderDashboardLayout('Dashboard', `
+  renderMarkup(container, renderDashboardLayout('Dashboard', `
     <div class="page-header">
       <div>
         <h1>📊 Dashboard</h1>
@@ -39,7 +41,7 @@ export async function renderAdminDashboard(container) {
         </div>
       </div>
     </div>
-  `);
+  `));
   attachLayoutListeners();
   loadDashboardData(batch);
 }
@@ -82,7 +84,7 @@ async function loadDashboardData(batch) {
     if (sorted.length === 0) {
       recentList.innerHTML = '<div class="empty-state" style="padding:1rem;"><p class="text-muted" style="font-size:var(--fs-sm);">No students yet</p></div>';
     } else {
-      recentList.innerHTML = sorted.map(d => {
+      renderMarkup(recentList, sorted.map(d => {
         const statusClass = d.status === 'approved' ? 'badge-success' : d.status === 'pending' ? 'badge-warning' : 'badge-error';
         return `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--glass-border);">
           <div style="display:flex;align-items:center;gap:10px;">
@@ -90,13 +92,13 @@ async function loadDashboardData(batch) {
               ${(d.fullName || '?')[0]}
             </div>
             <div>
-              <div style="font-size:var(--fs-sm);font-weight:500;">${d.fullName}</div>
-              <div style="font-size:var(--fs-xs);color:var(--neutral-500);">${d.registrationNo || ''} · ${d.stream || ''}</div>
+              <div style="font-size:var(--fs-sm);font-weight:500;">${display(d.fullName)}</div>
+              <div style="font-size:var(--fs-xs);color:var(--neutral-500);">${display(d.registrationNo || '')} · ${display(d.stream || '')}</div>
             </div>
           </div>
           <span class="badge ${statusClass}">${d.status}</span>
         </div>`;
-      }).join('');
+      }).join(''));
     }
 
     // Recent doubts (simple fetch, no orderBy to avoid index)
@@ -115,16 +117,16 @@ async function loadDashboardData(batch) {
     if (recentDoubts.length === 0) {
       doubtsList.innerHTML = '<div class="empty-state" style="padding:1rem;"><p class="text-muted" style="font-size:var(--fs-sm);">No doubts yet</p></div>';
     } else {
-      doubtsList.innerHTML = recentDoubts.map(d => {
+      renderMarkup(doubtsList, recentDoubts.map(d => {
         const statusClass = d.status === 'open' ? 'badge-warning' : 'badge-success';
         return `<div style="padding:8px 0;border-bottom:1px solid var(--glass-border);">
           <div style="display:flex;justify-content:space-between;align-items:center;">
-            <span style="font-size:var(--fs-sm);font-weight:500;">${d.studentName || 'Student'}</span>
+            <span style="font-size:var(--fs-sm);font-weight:500;">${display(d.studentName || 'Student')}</span>
             <span class="badge ${statusClass}">${d.status}</span>
           </div>
-          <p style="font-size:var(--fs-xs);color:var(--neutral-400);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${d.text || ''}</p>
+          <p style="font-size:var(--fs-xs);color:var(--neutral-400);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${display(d.text || '')}</p>
         </div>`;
-      }).join('');
+      }).join(''));
     }
   } catch (error) {
     console.error('Dashboard load error:', error);
@@ -141,8 +143,8 @@ async function loadDashboardData(batch) {
               ⚠️ <strong>Access Denied.</strong><br>
               <span style="color:var(--neutral-400);">You do not have permission to view this data or your session has expired.</span>
             </div>`;
-      if (recentList) recentList.innerHTML = errHtml;
-      if (doubtsList) doubtsList.innerHTML = errHtml;
+      if (recentList) renderMarkup(recentList, errHtml);
+      if (doubtsList) renderMarkup(doubtsList, errHtml);
     } else {
       if (recentList) recentList.innerHTML = `<p class="text-muted" style="font-size:var(--fs-sm);">Failed to load data</p>`;
       if (doubtsList) doubtsList.innerHTML = `<p class="text-muted" style="font-size:var(--fs-sm);">Failed to load data</p>`;

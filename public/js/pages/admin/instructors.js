@@ -1,3 +1,6 @@
+import { renderMarkup } from '../../services/render.js';
+import { syncRoster } from '../../services/roster.js';
+import { display } from '../../services/results.js';
 // ================================================
 // Admin - Instructor Management - Physics LMS
 // ================================================
@@ -7,69 +10,96 @@ import { renderDashboardLayout, attachLayoutListeners } from '../../layout.js';
 import { showToast, confirmDialog, formatDate, getInitials } from '../../utils.js';
 
 export async function renderAdminInstructors(container) {
-  container.innerHTML = renderDashboardLayout('Instructors', `
+  renderMarkup(container, renderDashboardLayout('Instructors', `
     <div class="page-header">
       <div>
         <h1>👨‍🏫 Instructor Management</h1>
-        <p class="page-header-subtitle">Only the Super Admin can register instructors</p>
+        <p class="page-header-subtitle">New staff have no access until you assign a batch. Save also refreshes the class roster.</p>
       </div>
       <button class="btn btn-primary" id="add-teacher-btn">+ Add Instructor</button>
     </div>
     <div class="table-container">
       <table class="data-table">
         <thead>
-          <tr><th>Name</th><th>Email</th><th>Marks Access</th><th>Joined</th><th>Actions</th></tr>
+          <tr><th>Name</th><th>Email</th><th>Marks Access</th><th>Assigned batches</th><th>Joined</th><th>Actions</th></tr>
         </thead>
         <tbody id="teachers-tbody">
-          <tr><td colspan="5" style="text-align:center;padding:2rem;"><div class="skeleton skeleton-text" style="width:200px;margin:0 auto;"></div></td></tr>
+          <tr><td colspan="6" style="text-align:center;padding:2rem;"><div class="skeleton skeleton-text" style="width:200px;margin:0 auto;"></div></td></tr>
         </tbody>
       </table>
     </div>
     <div id="teacher-modal-container"></div>
-  `);
+  `));
   attachLayoutListeners();
 
   let teachers = [];
+  let years = [];
 
   async function loadTeachers() {
     try {
+      years = (await db.collection('batches').get()).docs.map(d=>d.id).sort();
       const snap = await db.collection('users').where('role', 'in', ['sub-teacher', 'instructor']).get();
       teachers = snap.docs.map(d => ({ uid: d.id, ...d.data() }));
       renderTable();
     } catch (err) {
       console.error('Instructors load error:', err);
       const isPermission = err.message?.includes('permission');
-      document.getElementById('teachers-tbody').innerHTML = `<tr><td colspan="5"><div style="padding:2rem;text-align:center;">
+      renderMarkup(document.getElementById('teachers-tbody'), `<tr><td colspan="6"><div style="padding:2rem;text-align:center;">
               <div style="font-size:2rem;margin-bottom:0.5rem;">${isPermission ? '🔒' : '❌'}</div>
               <div style="font-size:var(--fs-sm);color:var(--error-400);font-weight:600;">${isPermission ? 'Firestore Permission Denied' : 'Failed to load data'}</div>
               ${isPermission ? '<p style="font-size:var(--fs-xs);color:var(--neutral-400);margin-top:0.5rem;">Access Denied. Ensure your session is valid.</p>' : ''}
-            </div></td></tr>`;
+            </div></td></tr>`);
     }
   }
 
   function renderTable() {
     const tbody = document.getElementById('teachers-tbody');
     if (teachers.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="5"><div class="empty-state"><div class="empty-state-icon">👨‍🏫</div><div class="empty-state-title">No instructors yet</div><div class="empty-state-text">Click "+ Add Instructor" to register one</div></div></td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state"><div class="empty-state-icon">👨‍🏫</div><div class="empty-state-title">No instructors yet</div><div class="empty-state-text">Click "+ Add Instructor" to register one</div></div></td></tr>`;
       return;
     }
-    tbody.innerHTML = teachers.map(t => `
+    renderMarkup(tbody, teachers.map(t => `
       <tr>
         <td><div style="display:flex;align-items:center;gap:10px;">
           <div class="user-avatar" style="width:36px;height:36px;font-size:0.7rem;">${getInitials(t.fullName)}</div>
-          <span style="font-weight:500;">${t.fullName}</span>
+          <span style="font-weight:500;">${display(t.fullName)}</span>
         </div></td>
-        <td style="color:var(--neutral-400);">${t.email}</td>
+        <td style="color:var(--neutral-400);">${display(t.email)}</td>
         <td>
           <button class="btn btn-sm ${t.canEditMarks ? 'btn-success' : 'btn-secondary'} toggle-marks" data-uid="${t.uid}" data-can-edit="${!!t.canEditMarks}">
             ${t.canEditMarks ? '✅ Yes' : '❌ No'}
           </button>
         </td>
+        <td>
+          ${years.map(y => `<label style="margin-right:8px"><input type="checkbox" value="${display(y)}" ${t.assignedBatches?.includes(y)?'checked':''}> ${display(y)}</label>`).join('')}
+          <button class="btn btn-secondary btn-sm assign-years" data-uid="${display(t.uid)}">Save batches</button>
+        </td>
         <td style="color:var(--neutral-400);font-size:var(--fs-sm);">${formatDate(t.createdAt)}</td>
         <td><button class="btn btn-ghost btn-sm delete-teacher" data-uid="${t.uid}" title="Remove">🗑️</button></td>
       </tr>
-    `).join('');
+    `).join(''));
 
+    tbody.querySelectorAll('.assign-years').forEach(button => {
+      button.onclick = async () => {
+        const uid = button.dataset.uid;
+        const selected = [...button.parentElement.querySelectorAll('input:checked')].map(box=>box.value);
+        button.disabled = true;
+        const ref = db.collection('users').doc(uid);
+        try {
+          // Revoke removed years before preparing any new grants.
+          const kept = (teachers.find(t=>t.uid===uid)?.assignedBatches || []).filter(y=>selected.includes(y));
+          await ref.update({assignedBatches:kept});
+          for (const year of selected) await syncRoster(year);
+          await ref.update({assignedBatches:selected});
+          showToast('Batch access saved.', 'success');
+        } catch {
+          showToast('Could not finish assigning batches. Check the saved selections and retry.', 'error');
+        } finally {
+          button.disabled = false;
+          await loadTeachers();
+        }
+      };
+    });
     tbody.querySelectorAll('.delete-teacher').forEach(btn => {
       btn.addEventListener('click', async () => {
         if (await confirmDialog('Remove this instructor? They will lose all access.')) {
@@ -112,7 +142,7 @@ export async function renderAdminInstructors(container) {
         } catch (err) {
           showToast('Failed to update: ' + err.message, 'error');
           btn.disabled = false;
-          btn.innerHTML = current ? '✅ Yes' : '❌ No';
+          renderMarkup(btn, current ? '✅ Yes' : '❌ No');
         }
       });
     });

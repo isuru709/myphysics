@@ -1,3 +1,4 @@
+import { renderMarkup } from '../../services/render.js';
 // ================================================
 // Admin - Articles Board - Physics LMS
 // ================================================
@@ -8,7 +9,7 @@ import { showToast, confirmDialog, formatDate, truncate } from '../../utils.js';
 
 export async function renderAdminArticles(container) {
   const batch = store.get('selectedBatch');
-  container.innerHTML = renderDashboardLayout('Articles', `
+  renderMarkup(container, renderDashboardLayout('Articles', `
     <div class="page-header">
       <div>
         <h1>📰 Article Board</h1>
@@ -20,7 +21,7 @@ export async function renderAdminArticles(container) {
       <div class="skeleton skeleton-card"></div>
     </div>
     <div id="article-modal-container"></div>
-  `);
+  `));
   attachLayoutListeners();
 
   let articles = [];
@@ -34,11 +35,11 @@ export async function renderAdminArticles(container) {
     } catch (err) {
       console.error('Articles load error:', err);
       const isPermission = err.message?.includes('permission');
-      document.getElementById('articles-grid').innerHTML = `<div style="grid-column:1/-1;padding:2rem;text-align:center;">
+      renderMarkup(document.getElementById('articles-grid'), `<div style="grid-column:1/-1;padding:2rem;text-align:center;">
               <div style="font-size:2rem;margin-bottom:0.5rem;">${isPermission ? '🔒' : '❌'}</div>
               <div style="font-size:var(--fs-sm);color:var(--error-400);font-weight:600;">${isPermission ? 'Firestore Permission Denied' : 'Failed to load articles'}</div>
               ${isPermission ? '<p style="font-size:var(--fs-xs);color:var(--neutral-400);margin-top:0.5rem;">Access Denied. Ensure your session is valid.</p>' : ''}
-            </div>`;
+            </div>`);
     }
   }
 
@@ -48,7 +49,7 @@ export async function renderAdminArticles(container) {
       el.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><div class="empty-state-icon">📰</div><div class="empty-state-title">No articles yet</div></div>';
       return;
     }
-    el.innerHTML = articles.map(a => `
+    renderMarkup(el, articles.map(a => `
       <div class="article-card" data-id="${a.id}">
         <div class="article-card-title">${a.title}</div>
         <div class="article-card-excerpt">${truncate(a.content, 200)}</div>
@@ -60,7 +61,7 @@ export async function renderAdminArticles(container) {
           </div>
         </div>
       </div>
-    `).join('');
+    `).join(''));
 
     el.querySelectorAll('.delete-article').forEach(btn => {
       btn.addEventListener('click', async (e) => {
@@ -84,7 +85,7 @@ export async function renderAdminArticles(container) {
   function showArticleModal(editId = null) {
     const article = editId ? articles.find(a => a.id === editId) : null;
     const mc = document.getElementById('article-modal-container');
-    mc.innerHTML = `
+    renderMarkup(mc, `
       <div class="modal-overlay">
         <div class="modal modal-lg">
           <div class="modal-header">
@@ -106,7 +107,7 @@ export async function renderAdminArticles(container) {
             <button class="btn btn-primary" id="save-article">${article ? 'Update' : 'Publish'}</button>
           </div>
         </div>
-      </div>`;
+      </div>`);
     document.getElementById('close-article').onclick = () => mc.innerHTML = '';
     document.getElementById('cancel-article').onclick = () => mc.innerHTML = '';
     document.getElementById('save-article').onclick = async () => {

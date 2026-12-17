@@ -1,3 +1,5 @@
+import { renderMarkup } from '../../services/render.js';
+import { display } from '../../services/results.js';
 // ================================================
 // Teacher - Doubt Inbox - Physics LMS
 // ================================================
@@ -8,7 +10,7 @@ import { showToast, confirmDialog, formatDateTime, timeAgo } from '../../utils.j
 
 export async function renderTeacherDoubts(container) {
   const batch = store.get('selectedBatch');
-  container.innerHTML = renderDashboardLayout('Doubt Inbox', `
+  renderMarkup(container, renderDashboardLayout('Doubt Inbox', `
     <div class="page-header">
       <div>
         <h1>❓ Doubt Inbox</h1>
@@ -21,7 +23,7 @@ export async function renderTeacherDoubts(container) {
     </div>
     <div id="doubts-list"></div>
     <div id="doubt-modal-container"></div>
-  `);
+  `));
   attachLayoutListeners();
 
   let doubts = [];
@@ -38,18 +40,18 @@ export async function renderTeacherDoubts(container) {
     const filtered = doubts.filter(d => d.status === currentFilter);
     const el = document.getElementById('doubts-list');
     if (filtered.length === 0) {
-      el.innerHTML = `<div class="empty-state"><div class="empty-state-icon">${currentFilter === 'open' ? '🎉' : '📭'}</div><div class="empty-state-title">${currentFilter === 'open' ? 'No open doubts!' : 'No resolved doubts yet'}</div></div>`;
+      renderMarkup(el, `<div class="empty-state"><div class="empty-state-icon">${currentFilter === 'open' ? '🎉' : '📭'}</div><div class="empty-state-title">${currentFilter === 'open' ? 'No open doubts!' : 'No resolved doubts yet'}</div></div>`);
       return;
     }
-    el.innerHTML = filtered.map(d => `
+    renderMarkup(el, filtered.map(d => `
       <div class="card mb-4" style="cursor:pointer;" data-id="${d.id}">
         <div style="display:flex;justify-content:space-between;align-items:start;">
           <div style="flex:1;">
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
-              <span style="font-weight:600;">${d.studentName || 'Student'}</span>
+              <span style="font-weight:600;">${display(d.studentName || 'Student')}</span>
               <span class="badge ${d.status === 'open' ? 'badge-warning' : 'badge-success'}">${d.status}</span>
             </div>
-            <p style="font-size:var(--fs-sm);color:var(--neutral-300);">${d.text || ''}</p>
+            <p style="font-size:var(--fs-sm);color:var(--neutral-300);">${display(d.text || '')}</p>
             ${d.imageUrl ? '<span style="font-size:var(--fs-xs);color:var(--cyan-400);">📎 Attachment</span>' : ''}
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
@@ -58,7 +60,7 @@ export async function renderTeacherDoubts(container) {
           </div>
         </div>
       </div>
-    `).join('');
+    `).join(''));
 
     el.querySelectorAll('.card[data-id]').forEach(card => {
       card.addEventListener('click', (e) => {
@@ -97,23 +99,23 @@ export async function renderTeacherDoubts(container) {
     const replies = repliesSnap.docs.map(d => d.data());
 
     const mc = document.getElementById('doubt-modal-container');
-    mc.innerHTML = `
+    renderMarkup(mc, `
       <div class="modal-overlay" id="doubt-overlay">
         <div class="modal modal-lg">
           <div class="modal-header">
-            <h3>💬 ${doubt.studentName || 'Student'}'s Doubt</h3>
+            <h3>💬 ${display(doubt.studentName || 'Student')}'s Doubt</h3>
             <button class="modal-close" id="close-doubt">✕</button>
           </div>
           <div class="modal-body" style="max-height:50vh;overflow-y:auto;">
             <div class="qa-thread">
               <div class="qa-message student">
-                <p>${doubt.text}</p>
+                <p>${display(doubt.text)}</p>
                 ${doubt.imageUrl ? `<img src="${doubt.imageUrl}" alt="attachment">` : ''}
-                <div class="qa-message-meta">🧑‍🎓 ${doubt.studentName} · ${formatDateTime(doubt.createdAt)}</div>
+                <div class="qa-message-meta">🧑‍🎓 ${display(doubt.studentName)} · ${formatDateTime(doubt.createdAt)}</div>
               </div>
               ${replies.map(r => `
                 <div class="qa-message ${r.authorRole === 'student' ? 'student' : 'teacher'}">
-                  <p>${r.text || ''}</p>
+                  <p>${display(r.text || '')}</p>
                   ${r.imageUrl ? `<img src="${r.imageUrl}" alt="attachment">` : ''}
                   <div class="qa-message-meta">${r.authorRole === 'student' ? '🧑‍🎓' : '👨‍🏫'} · ${formatDateTime(r.createdAt)}</div>
                 </div>
@@ -138,7 +140,7 @@ export async function renderTeacherDoubts(container) {
           </div>
         </div>
       </div>
-    `;
+    `);
 
     let replyImage = null;
     document.getElementById('close-doubt').onclick = () => mc.innerHTML = '';
@@ -151,6 +153,7 @@ export async function renderTeacherDoubts(container) {
     // Send reply
     document.getElementById('send-reply').addEventListener('click', async () => {
       const text = document.getElementById('reply-text').value.trim();
+      if (text.length > 5000) return showToast('Use at most 5000 characters.', 'warning');
       if (!text) { showToast('Enter a reply', 'warning'); return; }
 
       const btn = document.getElementById('send-reply');

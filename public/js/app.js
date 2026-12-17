@@ -1,3 +1,4 @@
+import { cacheReady } from './firebase-config.js';
 // ================================================
 // Main App Entry - Physics LMS
 // ================================================
@@ -206,6 +207,7 @@ async function init() {
         }
     }
 
+    await cacheReady;
     await initAuthListener();
 
     const loadingScreen = document.getElementById('loading-screen');

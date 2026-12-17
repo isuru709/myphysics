@@ -1,3 +1,4 @@
+import { renderMarkup } from '../../services/render.js';
 // ================================================
 // Student Homework - Physics LMS
 // ================================================
@@ -9,19 +10,19 @@ import { formatDate, starRatingHTML } from '../../utils.js';
 export async function renderStudentHomework(container) {
     const profile = store.get('userProfile');
     const batch = profile?.alYear;
-    container.innerHTML = renderDashboardLayout('Homework', `
+    renderMarkup(container, renderDashboardLayout('Homework', `
     <div class="page-header"><h1>📚 My Homework</h1></div>
     <div id="s-hw-reminder"></div>
     <div id="hw-list"><div class="skeleton skeleton-card mb-4"></div></div>
-  `);
+  `));
     attachLayoutListeners();
 
     try {
         // Reminder
         const rDoc = await db.collection('batches').doc(batch).collection('settings').doc('reminder').get();
         if (rDoc.exists && rDoc.data().active) {
-            document.getElementById('s-hw-reminder').innerHTML = `
-        <div class="reminder-banner"><span class="reminder-banner-icon">📢</span><span class="reminder-banner-text">${rDoc.data().text}</span></div>`;
+            renderMarkup(document.getElementById('s-hw-reminder'), `
+        <div class="reminder-banner"><span class="reminder-banner-icon">📢</span><span class="reminder-banner-text">${rDoc.data().text}</span></div>`);
         }
 
         const snap = await db.collection('batches').doc(batch).collection('homework')
@@ -55,6 +56,6 @@ export async function renderStudentHomework(container) {
           <span class="badge ${done ? 'badge-success' : 'badge-warning'}">${done ? 'Completed' : 'Pending'}</span>
         </div>`;
         }
-        el.innerHTML = html;
+        renderMarkup(el, html);
     } catch (e) { console.error(e); }
 }

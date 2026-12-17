@@ -1,3 +1,6 @@
+import { renderMarkup } from '../services/render.js';
+import { logout } from '../auth.js';
+import { allowedYears } from '../services/access.js';
 // ================================================
 // Batch Selection Page - Physics LMS
 // Admin can create/delete A/L year batches
@@ -13,7 +16,7 @@ export async function renderBatchSelectPage(container) {
   const roleLabel = role === 'admin' ? 'Super Admin' : 'Instructor';
   const isAdmin = role === 'admin';
 
-  container.innerHTML = `
+  renderMarkup(container, `
     <div class="batch-select-page">
       <div style="text-align:center;animation:fadeInUp 0.5s ease;">
         <div style="font-size:3rem;margin-bottom:1rem;">⚛️</div>
@@ -27,18 +30,23 @@ export async function renderBatchSelectPage(container) {
         </div>
       </div>
     </div>
-  `;
+  `);
 
   // Load batches from Firestore
   let batches = [];
   try {
     const snap = await db.collection('batches').get();
-    batches = snap.docs.map(d => d.id).sort();
+    batches = allowedYears(store.get('userProfile'), snap.docs.map(d => d.id).sort());
   } catch (err) {
     console.warn('Failed to load batches from Firestore:', err);
   }
 
   // Fallback defaults if no batches exist
+  if (batches.length === 0 && !isAdmin) {
+    document.getElementById('batch-cards').innerHTML = '<p>No batch is assigned. Contact your administrator.</p><button id="leave-batches" class="btn btn-secondary">Sign out</button>';
+    document.getElementById('leave-batches').onclick = logout;
+    return;
+  }
   if (batches.length === 0) {
     batches = ['2026', '2027', '2028'];
     // Initialize batch docs in Firestore
@@ -52,7 +60,7 @@ export async function renderBatchSelectPage(container) {
 
   function renderBatchCards(batchList) {
     const el = document.getElementById('batch-cards');
-    el.innerHTML = batchList.map(b => `
+    renderMarkup(el, batchList.map(b => `
         <div class="batch-card" data-batch="${b}" style="position:relative;">
           <span class="batch-year">${b}</span>
           <span class="batch-label">A/L Batch</span>
@@ -63,7 +71,7 @@ export async function renderBatchSelectPage(container) {
           <span style="font-size:2rem;">➕</span>
           <span class="batch-label" style="margin-top:0.5rem;">Create New Batch</span>
         </div>
-      ` : '');
+      ` : ''));
 
     // Batch selection
     el.querySelectorAll('.batch-card:not(#add-batch-card)').forEach(card => {
@@ -71,7 +79,7 @@ export async function renderBatchSelectPage(container) {
         if (e.target.closest('.delete-batch')) return;
         const batch = card.dataset.batch;
         store.set('selectedBatch', batch);
-        localStorage.setItem('selectedBatch', batch);
+        sessionStorage.setItem('selectedBatch', batch);
         const home = role === 'admin' ? '/admin/dashboard' : '/teacher/dashboard';
         router.navigate(home);
       });
@@ -113,7 +121,7 @@ export async function renderBatchSelectPage(container) {
             }
 
             // 2. Delete batch subcollections
-            const subs = ['tests', 'homework', 'videos', 'articles', 'doubts', 'settings'];
+            const subs = ['roster','tests', 'homework', 'videos', 'articles', 'doubts', 'settings'];
             for (const sub of subs) {
               const subSnap = await db.collection('batches').doc(b).collection(sub).get();
               if (subSnap.docs.length > 0) {

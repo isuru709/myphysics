@@ -1,3 +1,5 @@
+import { renderMarkup } from '../../services/render.js';
+import { secureURL } from '../../services/access.js';
 // ================================================
 // Admin - Video Lessons - Physics LMS
 // ================================================
@@ -8,7 +10,7 @@ import { showToast, confirmDialog, formatDate } from '../../utils.js';
 
 export async function renderAdminVideos(container) {
   const batch = store.get('selectedBatch');
-  container.innerHTML = renderDashboardLayout('Video Lessons', `
+  renderMarkup(container, renderDashboardLayout('Video Lessons', `
     <div class="page-header">
       <div>
         <h1>🎬 Video Lessons</h1>
@@ -20,7 +22,7 @@ export async function renderAdminVideos(container) {
       <div class="skeleton skeleton-card" style="height:200px;"></div>
     </div>
     <div id="video-modal-container"></div>
-  `);
+  `));
   attachLayoutListeners();
 
   let videos = [];
@@ -34,11 +36,11 @@ export async function renderAdminVideos(container) {
     } catch (err) {
       console.error('Videos load error:', err);
       const isPermission = err.message?.includes('permission');
-      document.getElementById('videos-grid').innerHTML = `<div style="grid-column:1/-1;padding:2rem;text-align:center;">
+      renderMarkup(document.getElementById('videos-grid'), `<div style="grid-column:1/-1;padding:2rem;text-align:center;">
         <div style="font-size:2rem;margin-bottom:0.5rem;">${isPermission ? '🔒' : '❌'}</div>
         <div style="font-size:var(--fs-sm);color:var(--error-400);font-weight:600;">${isPermission ? 'Firestore Permission Denied' : 'Failed to load videos'}</div>
         ${isPermission ? '<p style="font-size:var(--fs-xs);color:var(--neutral-400);margin-top:0.5rem;">Access Denied. Ensure your session is valid.</p>' : ''}
-      </div>`;
+      </div>`);
     }
   }
 
@@ -48,7 +50,7 @@ export async function renderAdminVideos(container) {
       el.innerHTML = '<div class="empty-state" style="grid-column:1/-1;"><div class="empty-state-icon">🎬</div><div class="empty-state-title">No videos yet</div></div>';
       return;
     }
-    el.innerHTML = videos.map(v => {
+    renderMarkup(el, videos.map(v => {
       // Get YouTube thumbnail
       let thumb = null;
       const url = v.videoUrl || '';
@@ -62,7 +64,7 @@ export async function renderAdminVideos(container) {
 
       return `
       <div class="video-card" data-id="${v.id}">
-        <div class="video-card-thumb" style="${thumb ? `background-image:url('${thumb}');background-size:cover;background-position:center;` : ''}">
+        <div class="video-card-thumb" style="${thumb ? `background-image:url('${secureURL(thumb)}');background-size:cover;background-position:center;` : ''}">
           ${!thumb ? '🎬' : ''}
           <div class="video-card-play">▶</div>
         </div>
@@ -77,7 +79,7 @@ export async function renderAdminVideos(container) {
           </div>
         </div>
       </div>`;
-    }).join('');
+    }).join(''));
 
     // Delete video
     el.querySelectorAll('.delete-video').forEach(btn => {
@@ -129,17 +131,18 @@ export async function renderAdminVideos(container) {
           }
         }
 
-        mc.innerHTML = `
+        renderMarkup(mc, `
         <div class="modal-overlay" id="admin-video-overlay">
           <div class="modal modal-lg" style="max-width:960px;">
             <div class="modal-header">
               <h3>▶ ${v.title}</h3>
+              <a href="${secureURL(v.videoUrl)}" target="_blank" rel="noopener noreferrer">Open lesson</a>
               <button class="modal-close" id="close-admin-video">✕</button>
             </div>
             <div class="modal-body" style="padding:0;">
               <div style="position:relative;width:100%;padding-bottom:56.25%;background:#000;overflow:hidden;">
                 <iframe
-                  src="${embedSrc}"
+                  src="${secureURL(embedSrc)}"
                   style="position:absolute;inset:0;width:100%;height:100%;border:none;"
                   allowfullscreen
                   allow="autoplay; encrypted-media; fullscreen"
@@ -150,7 +153,7 @@ export async function renderAdminVideos(container) {
               <span style="font-size:var(--fs-xs);color:var(--neutral-500);">📺 My Physics · Admin Preview</span>
             </div>
           </div>
-        </div>`;
+        </div>`);
 
         document.getElementById('close-admin-video').onclick = () => mc.innerHTML = '';
         document.getElementById('admin-video-overlay').onclick = (e) => { if (e.target === e.currentTarget) mc.innerHTML = ''; };
@@ -199,6 +202,7 @@ export async function renderAdminVideos(container) {
     document.getElementById('save-video').onclick = async () => {
       const title = document.getElementById('video-title').value.trim();
       const url = document.getElementById('video-url').value.trim();
+      if (!secureURL(url)) return showToast('Use a valid HTTPS lesson link.', 'warning');
       if (!title || !url) { showToast('Please fill title and URL', 'error'); return; }
       await db.collection('batches').doc(batch).collection('videos').add({
         title,

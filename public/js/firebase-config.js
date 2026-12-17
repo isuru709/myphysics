@@ -20,7 +20,9 @@ export const auth = firebase.auth();
 export const db = firebase.firestore();
 export const storage = firebase.storage();
 
-// Enable offline persistence
-db.enablePersistence({ synchronizeTabs: true }).catch(err => {
-    console.warn('Persistence failed:', err.code);
+// Keep new Firestore reads in memory. Remove data from previously cached sessions
+// before the first read. Older open tabs can prevent clearing the legacy cache.
+export const cacheReady = db.clearPersistence().catch(error => {
+    if (error.code === 'unimplemented') return;
+    throw new Error('Close all other MyPhysics tabs and reload to clear old offline data.');
 });

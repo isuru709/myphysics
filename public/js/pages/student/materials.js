@@ -1,3 +1,4 @@
+import { renderMarkup } from '../../services/render.js';
 // ================================================
 // Course Materials (Student View)
 // ================================================
@@ -19,7 +20,7 @@ export function renderStudentMaterials(container) {
     </div>
   `;
 
-  container.innerHTML = renderDashboardLayout('Course Materials', content);
+  renderMarkup(container, renderDashboardLayout('Course Materials', content));
   attachLayoutListeners();
   loadMaterials();
 }
@@ -71,8 +72,8 @@ async function loadMaterials() {
       `;
     }
 
-    container.innerHTML = html;
+    renderMarkup(container, html);
   } catch (err) {
-    container.innerHTML = `<div class="empty-state" style="color:var(--error-400);">Failed to load materials: ${err.message}</div>`;
+    renderMarkup(container, `<div class="empty-state" style="color:var(--error-400);">Failed to load materials: ${err.message}</div>`);
   }
 }

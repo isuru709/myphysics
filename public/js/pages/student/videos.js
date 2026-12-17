@@ -1,3 +1,5 @@
+import { renderMarkup } from '../../services/render.js';
+import { secureURL } from '../../services/access.js';
 // ================================================
 // Student Videos - My Physics
 // Protected video player — any URL, full security
@@ -75,7 +77,7 @@ function getThumbnail(url) {
 export async function renderStudentVideos(container) {
   const profile = store.get('userProfile');
   const batch = profile?.alYear;
-  container.innerHTML = renderDashboardLayout('Video Lessons', `
+  renderMarkup(container, renderDashboardLayout('Video Lessons', `
     <div class="page-header"><h1>🎬 Video Lessons</h1></div>
     <div class="grid-3" id="s-videos-grid"><div class="skeleton skeleton-card" style="height:200px;"></div></div>
     <div id="video-player-modal"></div>
@@ -134,7 +136,7 @@ export async function renderStudentVideos(container) {
       /* Print block */
       @media print { body { display: none !important; } }
     </style>
-  `);
+  `));
   attachLayoutListeners();
 
   const snap = await db.collection('batches').doc(batch).collection('videos')
@@ -148,12 +150,12 @@ export async function renderStudentVideos(container) {
   }
 
   // Render video cards
-  el.innerHTML = videos.map(v => {
+  renderMarkup(el, videos.map(v => {
     const thumb = getThumbnail(v.videoUrl);
     const duration = v.duration || '';
     return `
     <div class="video-card" data-id="${v.id}">
-      <div class="video-card-thumb" style="${thumb ? `background-image:url('${thumb}');background-size:cover;background-position:center;` : ''}">
+      <div class="video-card-thumb" style="${thumb ? `background-image:url('${secureURL(thumb)}');background-size:cover;background-position:center;` : ''}">
         ${!thumb ? '🎬' : ''}
         <div class="video-card-play">▶</div>
         ${duration ? `<span style="position:absolute;bottom:6px;right:6px;background:rgba(0,0,0,0.8);color:#fff;padding:2px 6px;border-radius:4px;font-size:0.7rem;font-weight:600;">${duration}</span>` : ''}
@@ -164,7 +166,7 @@ export async function renderStudentVideos(container) {
         <div style="font-size:var(--fs-xs);color:var(--neutral-500);margin-top:6px;">${v.category ? `📂 ${v.category} · ` : ''}${formatDate(v.createdAt)}</div>
       </div>
     </div>`;
-  }).join('');
+  }).join(''));
 
   // Generate tiled watermark text (repeating pattern for full video coverage)
   function buildWatermarkTiles(text) {
@@ -193,17 +195,18 @@ export async function renderStudentVideos(container) {
         embedSrc = getGenericEmbedUrl(v.videoUrl);
       }
 
-      mc.innerHTML = `
-      <div class="modal-overlay" id="video-overlay" oncontextmenu="return false;">
+      renderMarkup(mc, `
+      <div class="modal-overlay" id="video-overlay">
         <div class="modal modal-lg" style="max-width:960px;">
           <div class="modal-header">
             <h3>▶ ${v.title}</h3>
+            <a href="${secureURL(v.videoUrl)}" target="_blank" rel="noopener noreferrer">Open lesson</a>
             <button class="modal-close" id="close-video-player">✕</button>
           </div>
           <div class="modal-body" style="padding:0;">
-            <div class="video-protected" style="position:relative;width:100%;padding-bottom:56.25%;background:#000;overflow:hidden;" oncontextmenu="return false;">
+            <div class="video-protected" style="position:relative;width:100%;padding-bottom:56.25%;background:#000;overflow:hidden;">
               <iframe
-                src="${embedSrc}"
+                src="${secureURL(embedSrc)}"
                 style="position:absolute;inset:0;width:100%;height:100%;border:none;"
                 allowfullscreen
                 allow="autoplay; encrypted-media; fullscreen"
@@ -221,7 +224,7 @@ export async function renderStudentVideos(container) {
             <span style="font-size:var(--fs-xs);color:var(--neutral-500);">📺 My Physics · Protected Stream</span>
           </div>
         </div>
-      </div>`;
+      </div>`);
 
       document.getElementById('close-video-player').onclick = () => mc.innerHTML = '';
       document.getElementById('video-overlay').onclick = (e) => { if (e.target === e.currentTarget) mc.innerHTML = ''; };

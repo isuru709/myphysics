@@ -1,3 +1,5 @@
+import { renderMarkup } from '../../services/render.js';
+import { secureURL } from '../../services/access.js';
 import { published, myResult, display } from '../../services/results.js';
 // ================================================
 // Student Dashboard - Physics LMS
@@ -12,7 +14,7 @@ export async function renderStudentDashboard(container) {
   const batch = profile?.alYear || store.get('selectedBatch');
   store.set('selectedBatch', batch);
 
-  container.innerHTML = renderDashboardLayout('Dashboard', `
+  renderMarkup(container, renderDashboardLayout('Dashboard', `
     <div class="page-header">
       <div>
         <h1>🏠 Welcome, ${display(profile?.fullName?.split(' ').pop() || 'Student')}</h1>
@@ -42,18 +44,18 @@ export async function renderStudentDashboard(container) {
       <a href="#/student/videos" class="btn btn-secondary">🎬 Videos</a>
       <a href="#/student/doubts" class="btn btn-secondary">❓ Ask a Doubt</a>
     </div>
-  `);
+  `));
   attachLayoutListeners();
 
   try {
     // Reminder
     const reminderDoc = await db.collection('batches').doc(batch).collection('settings').doc('reminder').get();
     if (reminderDoc.exists && reminderDoc.data().active) {
-      document.getElementById('student-reminder').innerHTML = `
+      renderMarkup(document.getElementById('student-reminder'), `
         <div class="reminder-banner">
           <span class="reminder-banner-icon">📢</span>
           <span class="reminder-banner-text">${reminderDoc.data().text}</span>
-        </div>`;
+        </div>`);
     }
 
     // Flyers banner
@@ -62,20 +64,20 @@ export async function renderStudentDashboard(container) {
     const flyersContainer = document.getElementById('student-flyers');
     
     if (flyers.length > 0) {
-      flyersContainer.innerHTML = `
+      renderMarkup(flyersContainer, `
         <div class="flyer-banner-container" id="flyer-carousel">
           ${flyers.map((f, i) => `
-            <div class="flyer-slide ${i === 0 ? 'active' : ''}" style="background-image: url('${f.imageUrl}');">
+            <div class="flyer-slide ${i === 0 ? 'active' : ''}" style="background-image: url('${secureURL(f.imageUrl)}');">
               ${(f.title || f.link) ? `
                 <div class="flyer-slide-content">
                   ${f.title ? `<div class="flyer-slide-title">${f.title}</div>` : ''}
-                  ${f.link ? `<a href="${f.link}" target="_blank" class="flyer-slide-link">Learn More</a>` : ''}
+                  ${f.link ? `<a href="${secureURL(f.link)}" target="_blank" class="flyer-slide-link">Learn More</a>` : ''}
                 </div>
               ` : ''}
             </div>
           `).join('')}
         </div>
-      `;
+      `);
 
       if (flyers.length > 1) {
         let currentSlide = 0;
@@ -112,23 +114,23 @@ export async function renderStudentDashboard(container) {
 
     // Recent marks — only from locked tests with valid names
     const recentMarksEl = document.getElementById('s-recent-marks');
-    recentMarksEl.innerHTML = recentMarks.length === 0
+    renderMarkup(recentMarksEl, recentMarks.length === 0
       ? '<p class="text-muted" style="font-size:var(--fs-sm);">No marks yet</p>'
       : recentMarks.slice(0,5).map(m => `
         <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--glass-border);">
           <span style="font-size:var(--fs-sm);">${m.testName}</span>
           <span style="font-weight:600;color:var(--accent-400);">${m.marks}</span>
-        </div>`).join('');
+        </div>`).join(''));
 
     // Recent homework
     const recentHwEl = document.getElementById('s-recent-hw');
     const hw = hwSnap.docs.slice(0, 5).map(d => ({ id: d.id, ...d.data() }));
-    recentHwEl.innerHTML = hw.length === 0
+    renderMarkup(recentHwEl, hw.length === 0
       ? '<p class="text-muted" style="font-size:var(--fs-sm);">No homework assigned</p>'
       : hw.map(h => `
         <div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--glass-border);">
-          <span style="font-size:var(--fs-sm);">${h.title}</span>
+          <span style="font-size:var(--fs-sm);">${display(h.title)}</span>
           <span style="font-size:var(--fs-xs);color:var(--neutral-500);">Due: ${formatDate(h.dueDate)}</span>
-        </div>`).join('');
+        </div>`).join(''));
   } catch (e) { console.error(e); }
 }

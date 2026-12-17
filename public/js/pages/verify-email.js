@@ -1,3 +1,4 @@
+import { renderMarkup } from '../services/render.js';
 // ================================================
 // Verify Email Page - Physics LMS
 // ================================================
@@ -47,7 +48,7 @@ export function renderVerifyEmailPage(container, params = {}) {
                     ? 'The verification link is invalid, expired, or has already been used.'
                     : 'Could not load the verified account. Sign in again to retry.';
                 
-                container.innerHTML = `
+                renderMarkup(container, `
                   <div class="pending-screen">
                     <div class="pending-card" style="max-width: 480px; text-align: center;">
                       <div class="pending-icon" style="font-size: 3rem; margin-bottom: 1rem;">❌</div>
@@ -58,7 +59,7 @@ export function renderVerifyEmailPage(container, params = {}) {
                       <a href="#/login" class="btn btn-secondary" style="width:100%;max-width:280px;display:inline-block;text-align:center;text-decoration:none;">Go to Sign In</a>
                     </div>
                   </div>
-                `;
+                `);
             });
             
         return;
@@ -88,7 +89,7 @@ export function renderVerifyEmailPage(container, params = {}) {
     }
 
     // User IS signed in but email is not verified
-    container.innerHTML = `
+    renderMarkup(container, `
     <div class="pending-screen">
       <div class="pending-card" style="max-width: 480px;">
         <div class="pending-icon">📧</div>
@@ -119,7 +120,7 @@ export function renderVerifyEmailPage(container, params = {}) {
         <p id="resend-cooldown" style="color:var(--neutral-500);font-size:var(--fs-xs);margin-top:1rem;display:none;"></p>
       </div>
     </div>
-  `;
+  `);
 
     let cooldownTimer = null;
     let cooldownSeconds = 0;

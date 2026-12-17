@@ -1,3 +1,4 @@
+import { renderMarkup } from '../services/render.js';
 // ================================================
 // Student Registration Page - Physics LMS
 // ================================================
@@ -16,7 +17,7 @@ export async function renderRegisterPage(container) {
     console.error('Failed to load batches:', err);
   }
 
-  container.innerHTML = `
+  renderMarkup(container, `
     <div class="login-page" style="padding: 2rem;">
       <div class="login-bg-orb login-bg-orb-1"></div>
       <div class="login-bg-orb login-bg-orb-2"></div>
@@ -115,7 +116,7 @@ export async function renderRegisterPage(container) {
         </p>
       </div>
     </div>
-  `;
+  `);
 
   // Form submit
   document.getElementById('register-form').addEventListener('submit', async (e) => {

@@ -14,6 +14,8 @@ function identity(uid) {
     firebase:{sign_in_provider:'password',identities:{}}})+'.';
 }
 function value(v) {
+  if (v===null) return {nullValue:null};
+  if (Array.isArray(v)) return {arrayValue:{values:v.map(value)}};
   if (typeof v === 'string') return {stringValue:v};
   if (typeof v === 'boolean') return {booleanValue:v};
   if (typeof v === 'number') return {integerValue:String(v)};
@@ -37,16 +39,18 @@ async function check(label,call,want=200) {
 const read=(uid,path)=>request(uid,'/'+path);
 const put=(uid,path,data)=>request(uid,'/'+path,'PATCH',{fields:map(data)});
 const batch='batches/2027', test=batch+'/tests/', draft=test+'draft', live=test+'live';
-const student={role:'student',status:'approved',alYear:'2027',registrationNo:'00123'};
-const plan={parts:{mcq:{fields:{mcq_marks:{max:50}}}}};
+const student={fullName:'Sample',role:'student',status:'approved',alYear:'2027',registrationNo:'00123'};
+const plan={parts:{se:{fields:{Q1:{max:20}}},essay:{fields:Object.fromEntries(['Q5','Q6','Q7','Q8','Q9_A','Q9_B','Q10_A','Q10_B'].map(k=>[k,{max:25}]))},mcq:{fields:{mcq_marks:{max:50}}}}};
 const docs={
   'users/admin':{role:'admin',status:'approved'},
-  'users/editor':{role:'instructor',status:'approved',canEditMarks:true},
-  'users/teacher':{role:'instructor',status:'approved'},
+  'users/editor':{role:'instructor',assignedBatches:['2027'],status:'approved',canEditMarks:true},
+  'users/teacher':{role:'instructor',assignedBatches:['2027'],status:'approved'},
   'users/alice':student,'users/bob':student,'users/unverified':student,
   'users/other':{...student,alYear:'2028'},'users/blocked':{...student,banned:true},
   'users/wait':{...student,status:'pending'},
-  [batch]:{},[draft]:{...plan,locked:false},[live]:{...plan,locked:true},
+  [batch]:{},[batch+'/roster/alice']:{fullName:'Sample',registrationNo:'00123'},
+  'batches/2028/roster/other':{fullName:'Other',registrationNo:'007'},
+  'batches/2028/videos/v':{},'users/none':{role:'instructor',status:'approved'},[draft]:{...plan,locked:false},[live]:{...plan,locked:true},
   [live+'/marks/alice']:{marks:40},[live+'/parts/mcq/marks/alice']:{fields:{}},
   [draft+'/marks/alice']:{marks:10},[live+'/rankings/published']:{},
   [batch+'/videos/v']:{},[batch+'/homework/h']:{},[batch+'/materials/m']:{},
@@ -69,8 +73,8 @@ await check('private profile',read('alice','users/bob'),403);
 await check('own profile',read('alice','users/alice'));
 await check('cannot grant role',put('alice','users/alice',{...student,role:'admin'}),403);
 await check('cannot change batch',put('alice','users/alice',{...student,alYear:'2028'}),403);
-await check('no self-staff',put('stranger','users/stranger',{role:'instructor',status:'approved'}),403);
-await check('pending registration',put('new','pendingRegistrations/new',{email:'new@example.invalid'}));
+await check('no self-staff',put('stranger','users/stranger',{role:'instructor',assignedBatches:['2027'],status:'approved'}),403);
+await check('pending registration',put('new','pendingRegistrations/new',{email:'new@example.invalid',alYear:'2027',fullName:'Sample',registrationNo:'002'}));
 await check('verified pending',put('new','users/new',{...student,status:'pending',email:'new@example.invalid'}));
 await check('approval',put('admin','users/new',student));
 await check('private draft',read('alice',draft),403);
@@ -87,14 +91,26 @@ const query = (uid,parent,collectionId,key,data) => request(uid,parent+':runQuer
 await check('published query',query('alice','/'+batch,'tests','locked',true));
 await check('all tests denied',query('alice','/'+batch,'tests'),403);
 await check('all users denied',query('alice','','users'),403);
-await check('teacher roster',query('teacher','','users','role','student'));
+await check('no private profile query',query('teacher','','users','role','student'),403);
+await check('assigned roster',query('teacher','/'+batch,'roster'));
+await check('no unassigned roster',read('teacher','batches/2028/roster/other'),403);
+await check('unassigned video',read('teacher','batches/2028/videos/v'),403);
+await check('assigned video',read('teacher',batch+'/videos/v'));
+await check('no assignments',read('none',batch+'/videos/v'),403);
+await check('private student profile',read('teacher','users/alice'),403);
+await check('other year private profile',read('teacher','users/other'),403);
+await check('no invented roster field',put('admin',batch+'/roster/alice',{fullName:'S',registrationNo:'01',nic:'private'}),403);
+await check('numeric name',put('alice','users/alice',{...student,fullName:123}),403);
+await check('ordinary correction',put('alice','users/alice',{...student,fullName:'Edited'}));
+await check('bad guardian',put('alice','users/alice',{...student,guardianContact:123}),403);
+await check('invalid markup',put('alice','users/alice',{...student,fullName:'<b>Test</b>'}),403);
 await check('teacher user list denied',query('teacher','','users'),403);
-function pair(uid,exam,studentUid,id,actorUid=uid) {
-  const fields={mcq_marks:{status:'scored',mark:30}};
+function pair(uid,exam,studentUid,id,actorUid=uid,mark=30,part='mcq',key='mcq_marks',status='scored',different=false) {
+  const fields=key==='all'?Object.fromEntries(Object.keys(plan.parts.essay.fields).map(k=>[k,{status,mark}])):{[key]:{status,mark}};
   const write=(path,data,fieldPath)=>({update:{name:root+'/'+path,fields:map(data)},
     updateTransforms:[{fieldPath,setToServerValue:'REQUEST_TIME'}]});
-  const writes=[write(exam+'/parts/mcq/marks/'+studentUid,{studentId:'00123',studentName:'Sample',fields,historyId:id},'updatedAt'),
-    write(exam+'/history/'+id,{actorUid,studentUid,partId:'mcq',changes:fields,action:'import'},'timestamp')];
+  const writes=[write(exam+'/parts/'+part+'/marks/'+studentUid,{studentId:'00123',studentName:'Sample',fields,historyId:id},'updatedAt'),
+    write(exam+'/history/'+id,{actorUid,studentUid,partId:part,changes:different?{}:fields,action:'import'},'timestamp')];
   return request(uid,':commit','POST',{writes});
 }
 await check('editor import',pair('editor',draft,'alice','first'));
@@ -106,4 +122,28 @@ await check('ordinary teacher',pair('teacher',draft,'alice','no'),403);
 await check('published write',pair('editor',live,'alice','no'),403);
 await check('student write',pair('alice',draft,'alice','no'),403);
 await check('admin reads audit',read('admin',draft+'/history/first'));
+for (const [id,score,part,key,status,response] of [
+  ['over',51,'mcq','mcq_marks','scored',403],['negative',-1,'mcq','mcq_marks','scored',403],
+  ['zero',0,'mcq','mcq_marks','scored',200],['max',50,'mcq','mcq_marks','scored',200],
+  ['string','20','mcq','mcq_marks','scored',403],['se',20,'se','Q1','scored',200],
+  ['seOver',21,'se','Q1','scored',403],['essay',25,'essay','Q9_A','scored',200],
+  ['allEssayFields',10,'essay','all','scored',200],['allEssayUpdate',14,'essay','all','scored',200],['allEssayOver',26,'essay','all','scored',403],['allEssayPending',null,'essay','all','pending',200],['essayOver',26,'essay','Q9_A','scored',403],['absent',null,'se','Q1','absent',200],
+  ['pending',null,'se','Q1','pending',200],['badAbsent',2,'se','Q1','absent',403],
+  ['unexpected',2,'se','Q2','scored',403],['invalidStatus',0,'se','Q1','unknown',403]
+]) await check(id,pair('editor',draft,'alice',id,'editor',score,part,key,status),response);
+await check('admin over max',pair('admin',draft,'alice','a-over','admin',51),403);
+await check('admin valid',pair('admin',draft,'alice','a-ok','admin',50));
+await check('mismatched history',pair('editor',draft,'alice','fake','editor',5,'mcq','mcq_marks','scored',true),403);
+await check('name sync',put('alice',batch+'/roster/alice',{fullName:'Edited',registrationNo:'00123'}));
+await check('cannot spoof registration',put('alice',batch+'/roster/alice',{fullName:'Edited',registrationNo:'00999'}),403);
+await check('students cannot list roster',query('alice','/'+batch,'roster'),403);
+await check('staff cannot change assignments',put('teacher','users/teacher',{role:'instructor',status:'approved',assignedBatches:['2028']}),403);
+await check('create doubt',put('alice',batch+'/doubts/physics',{studentUid:'alice',studentName:'Edited',text:'Is x < y?',status:'open',imageUrl:''}));
+await check('wrong author',put('teacher',batch+'/doubts/physics/replies/test',{authorUid:'admin',authorRole:'admin',text:'hello',imageUrl:''}),403);
+await check('reply',put('teacher',batch+'/doubts/physics/replies/test',{authorUid:'teacher',authorRole:'instructor',text:'hello',imageUrl:''}));
+await check('revoke staff',put('admin','users/editor',{role:'instructor',status:'approved',assignedBatches:[],canEditMarks:true}));
+await check('revoked editor',pair('editor',draft,'alice','revoked'),403);
+await check('legacy test',put('admin',test+'legacy',{locked:false,maxMarks:75}));
+await check('legacy score',put('admin',test+'legacy/marks/alice',{marks:75}));
+await check('legacy invalid score',put('admin',test+'legacy/marks/alice',{marks:76}),403);
 console.log(passed+' Firestore emulator checks passed');

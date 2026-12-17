@@ -1,3 +1,5 @@
+import { renderMarkup } from '../../services/render.js';
+import { display } from '../../services/results.js';
 // ================================================
 // Student Doubts (Q&A) - Physics LMS
 // ================================================
@@ -9,7 +11,7 @@ import { showToast, formatDateTime, timeAgo } from '../../utils.js';
 export async function renderStudentDoubts(container) {
   const profile = store.get('userProfile');
   const batch = profile?.alYear;
-  container.innerHTML = renderDashboardLayout('Ask a Doubt', `
+  renderMarkup(container, renderDashboardLayout('Ask a Doubt', `
     <div class="page-header">
       <div>
         <h1>❓ Ask a Doubt</h1>
@@ -28,13 +30,14 @@ export async function renderStudentDoubts(container) {
     <h4 style="margin-bottom:1rem;">📜 My Doubt History</h4>
     <div id="doubts-history"><div class="skeleton skeleton-card mb-4"></div></div>
     <div id="doubt-thread-modal"></div>
-  `);
+  `));
   attachLayoutListeners();
 
   // Submit doubt
   document.getElementById('submit-doubt').addEventListener('click', async () => {
     const text = document.getElementById('doubt-text').value.trim();
-    if (!text) { showToast('Enter your question', 'warning'); return; }
+    if (text.length > 5000) return showToast('Use at most 5000 characters.', 'warning');
+      if (!text) { showToast('Enter your question', 'warning'); return; }
 
     const btn = document.getElementById('submit-doubt');
     btn.disabled = true;
@@ -82,11 +85,11 @@ export async function renderStudentDoubts(container) {
         return;
       }
 
-      el.innerHTML = doubts.map(d => `
+      renderMarkup(el, doubts.map(d => `
       <div class="card mb-4" style="cursor:pointer;" data-id="${d.id}">
         <div style="display:flex;justify-content:space-between;align-items:start;">
           <div style="flex:1;">
-            <p style="font-size:var(--fs-sm);color:var(--neutral-200);">${d.text || ''}</p>
+            <p style="font-size:var(--fs-sm);color:var(--neutral-200);">${display(d.text || '')}</p>
             ${d.imageUrl ? '<span style="font-size:var(--fs-xs);color:var(--cyan-400);">📎 Attachment</span>' : ''}
           </div>
           <div style="text-align:right;margin-left:1rem;">
@@ -95,7 +98,7 @@ export async function renderStudentDoubts(container) {
           </div>
         </div>
       </div>
-    `).join('');
+    `).join(''));
 
       el.querySelectorAll('.card[data-id]').forEach(card => {
         card.addEventListener('click', () => showThread(card.dataset.id));
@@ -116,7 +119,7 @@ export async function renderStudentDoubts(container) {
     const replies = repliesSnap.docs.map(d => d.data());
 
     const mc = document.getElementById('doubt-thread-modal');
-    mc.innerHTML = `
+    renderMarkup(mc, `
       <div class="modal-overlay" id="thread-overlay">
         <div class="modal modal-lg">
           <div class="modal-header">
@@ -126,13 +129,13 @@ export async function renderStudentDoubts(container) {
           <div class="modal-body" style="max-height:60vh;overflow-y:auto;">
             <div class="qa-thread">
               <div class="qa-message student">
-                <p>${doubt.text}</p>
+                <p>${display(doubt.text)}</p>
                 ${doubt.imageUrl ? `<img src="${doubt.imageUrl}">` : ''}
                 <div class="qa-message-meta">You · ${formatDateTime(doubt.createdAt)}</div>
               </div>
               ${replies.map(r => `
                 <div class="qa-message ${r.authorRole === 'student' ? 'student' : 'teacher'}">
-                  <p>${r.text || ''}</p>
+                  <p>${display(r.text || '')}</p>
                   ${r.imageUrl ? `<img src="${r.imageUrl}">` : ''}
                   <div class="qa-message-meta">${r.authorRole === 'student' ? 'You' : '👨‍🏫 Instructor'} · ${formatDateTime(r.createdAt)}</div>
                 </div>
@@ -145,7 +148,7 @@ export async function renderStudentDoubts(container) {
             <button class="btn btn-secondary" id="close-thread-2">Close</button>
           </div>
         </div>
-      </div>`;
+      </div>`);
     document.getElementById('close-thread').onclick = () => mc.innerHTML = '';
     document.getElementById('close-thread-2').onclick = () => mc.innerHTML = '';
     document.getElementById('thread-overlay').onclick = (e) => { if (e.target === e.currentTarget) mc.innerHTML = ''; };

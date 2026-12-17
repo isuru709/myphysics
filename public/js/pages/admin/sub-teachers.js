@@ -1,3 +1,4 @@
+import { renderMarkup } from '../../services/render.js';
 // ================================================
 // Admin - Sub Teacher Management - Physics LMS
 // ================================================
@@ -7,7 +8,7 @@ import { renderDashboardLayout, attachLayoutListeners } from '../../layout.js';
 import { showToast, confirmDialog, formatDate, getInitials } from '../../utils.js';
 
 export async function renderAdminSubTeachers(container) {
-  container.innerHTML = renderDashboardLayout('Sub Teachers', `
+  renderMarkup(container, renderDashboardLayout('Sub Teachers', `
     <div class="page-header">
       <div>
         <h1>👨‍🏫 Sub Teacher Management</h1>
@@ -26,7 +27,7 @@ export async function renderAdminSubTeachers(container) {
       </table>
     </div>
     <div id="teacher-modal-container"></div>
-  `);
+  `));
   attachLayoutListeners();
 
   let teachers = [];
@@ -39,11 +40,11 @@ export async function renderAdminSubTeachers(container) {
     } catch (err) {
       console.error('Sub-teachers load error:', err);
       const isPermission = err.message?.includes('permission');
-      document.getElementById('teachers-tbody').innerHTML = `<tr><td colspan="4"><div style="padding:2rem;text-align:center;">
+      renderMarkup(document.getElementById('teachers-tbody'), `<tr><td colspan="4"><div style="padding:2rem;text-align:center;">
               <div style="font-size:2rem;margin-bottom:0.5rem;">${isPermission ? '🔒' : '❌'}</div>
               <div style="font-size:var(--fs-sm);color:var(--error-400);font-weight:600;">${isPermission ? 'Firestore Permission Denied' : 'Failed to load data'}</div>
               ${isPermission ? '<p style="font-size:var(--fs-xs);color:var(--neutral-400);margin-top:0.5rem;">Access Denied. Ensure your session is valid.</p>' : ''}
-            </div></td></tr>`;
+            </div></td></tr>`);
     }
   }
 
@@ -53,7 +54,7 @@ export async function renderAdminSubTeachers(container) {
       tbody.innerHTML = `<tr><td colspan="4"><div class="empty-state"><div class="empty-state-icon">👨‍🏫</div><div class="empty-state-title">No sub teachers yet</div><div class="empty-state-text">Click "+ Add Sub Teacher" to register one</div></div></td></tr>`;
       return;
     }
-    tbody.innerHTML = teachers.map(t => `
+    renderMarkup(tbody, teachers.map(t => `
       <tr>
         <td><div style="display:flex;align-items:center;gap:10px;">
           <div class="user-avatar" style="width:36px;height:36px;font-size:0.7rem;">${getInitials(t.fullName)}</div>
@@ -63,7 +64,7 @@ export async function renderAdminSubTeachers(container) {
         <td style="color:var(--neutral-400);font-size:var(--fs-sm);">${formatDate(t.createdAt)}</td>
         <td><button class="btn btn-ghost btn-sm delete-teacher" data-uid="${t.uid}" title="Remove">🗑️</button></td>
       </tr>
-    `).join('');
+    `).join(''));
 
     tbody.querySelectorAll('.delete-teacher').forEach(btn => {
       btn.addEventListener('click', async () => {

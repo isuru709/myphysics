@@ -1,3 +1,5 @@
+import { display } from '../../services/results.js';
+import { renderMarkup } from '../../services/render.js';
 // ================================================
 // Admin - Rankings - Physics LMS
 // ================================================
@@ -15,7 +17,7 @@ const CATEGORIES = [
 
 export async function renderAdminRankings(container) {
   const batch = store.get('selectedBatch');
-  container.innerHTML = renderDashboardLayout('Rankings', `
+  renderMarkup(container, renderDashboardLayout('Rankings', `
     <div class="page-header">
       <div>
         <h1>🏆 Rankings & Leaderboard</h1>
@@ -64,7 +66,7 @@ export async function renderAdminRankings(container) {
         <tbody id="ranking-tbody"><tr><td colspan="6" style="text-align:center;padding:2rem;">Select filters and click Apply</td></tr></tbody>
       </table>
     </div>
-  `);
+  `));
   attachLayoutListeners();
 
   let students = [];
@@ -78,11 +80,11 @@ export async function renderAdminRankings(container) {
     } catch (err) {
       console.error('Rankings load error:', err);
       const isPermission = err.message?.includes('permission');
-      document.getElementById('ranking-tbody').innerHTML = `<tr><td colspan="6"><div style="padding:2rem;text-align:center;">
+      renderMarkup(document.getElementById('ranking-tbody'), `<tr><td colspan="6"><div style="padding:2rem;text-align:center;">
               <div style="font-size:2rem;margin-bottom:0.5rem;">${isPermission ? '🔒' : '❌'}</div>
               <div style="font-size:var(--fs-sm);color:var(--error-400);font-weight:600;">${isPermission ? 'Firestore Permission Denied' : 'Failed to load data'}</div>
               ${isPermission ? '<p style="font-size:var(--fs-xs);color:var(--neutral-400);margin-top:0.5rem;">Access Denied. Ensure your session is valid.</p>' : ''}
-            </div></td></tr>`;
+            </div></td></tr>`);
     }
   }
 
@@ -95,8 +97,8 @@ export async function renderAdminRankings(container) {
         .filter(t => t.category === category);
       const testSelect = document.getElementById('rank-test');
       const currentVal = testSelect.value; // preserve current selection
-      testSelect.innerHTML = `<option value="__cumulative__">Cumulative Average</option>` +
-        allTests.map(t => `<option value="${t.id}">${t.name}</option>`).join('');
+      renderMarkup(testSelect, `<option value="__cumulative__">Cumulative Average</option>` +
+        allTests.map(t => `<option value="${t.id}">${t.name}</option>`).join(''));
       // Restore selection if still valid
       if ([...testSelect.options].some(o => o.value === currentVal)) {
         testSelect.value = currentVal;
@@ -171,16 +173,16 @@ export async function renderAdminRankings(container) {
     // For 1 student: just show as 1st
     if (top3.length === 1) {
       const s = top3[0];
-      swingBar.innerHTML = `
+      renderMarkup(swingBar, `
         <div class="swing-bar-item gold" style="--delay: 0.1s;">
           ${s.profilePhotoUrl
           ? `<img src="${s.profilePhotoUrl}" class="swing-bar-avatar" style="--delay:0.1s">`
           : `<div class="swing-bar-avatar" style="--delay:0.1s;display:flex;align-items:center;justify-content:center;background:var(--gradient-primary);font-weight:700;font-size:1.2rem;">${getInitials(s.fullName)}</div>`}
-          <div class="swing-bar-name" style="--delay:0.1s">${s.fullName}</div>
+          <div class="swing-bar-name" style="--delay:0.1s">${display(s.fullName)}</div>
           <div class="swing-bar-rank" style="--delay:0.1s">${s.avgMarks} marks</div>
-          <div style="font-size:0.7rem;color:var(--neutral-400);--delay:0.1s">📍 ${s.district || ''}</div>
+          <div style="font-size:0.7rem;color:var(--neutral-400);--delay:0.1s">📍 ${display(s.district || '')}</div>
           <div class="swing-bar-bar" style="--delay:0.1s"><span class="swing-bar-crown">👑</span>1st</div>
-        </div>`;
+        </div>`);
       return;
     }
 
@@ -190,17 +192,17 @@ export async function renderAdminRankings(container) {
       const cls = ['silver', 'gold'];
       const labels = ['2nd', '1st'];
       const delays = ['0.3s', '0.1s'];
-      swingBar.innerHTML = order.map((s, i) => `
+      renderMarkup(swingBar, order.map((s, i) => `
         <div class="swing-bar-item ${cls[i]}" style="--delay: ${delays[i]};">
           ${s.profilePhotoUrl
           ? `<img src="${s.profilePhotoUrl}" class="swing-bar-avatar" style="--delay:${delays[i]}">`
           : `<div class="swing-bar-avatar" style="--delay:${delays[i]};display:flex;align-items:center;justify-content:center;background:var(--gradient-primary);font-weight:700;font-size:1.2rem;">${getInitials(s.fullName)}</div>`}
-          <div class="swing-bar-name" style="--delay:${delays[i]}">${s.fullName}</div>
+          <div class="swing-bar-name" style="--delay:${delays[i]}">${display(s.fullName)}</div>
           <div class="swing-bar-rank" style="--delay:${delays[i]}">${s.avgMarks} marks</div>
-          <div style="font-size:0.7rem;color:var(--neutral-400);--delay:${delays[i]}">📍 ${s.district || ''}</div>
+          <div style="font-size:0.7rem;color:var(--neutral-400);--delay:${delays[i]}">📍 ${display(s.district || '')}</div>
           <div class="swing-bar-bar" style="--delay:${delays[i]}">${cls[i] === 'gold' ? '<span class="swing-bar-crown">👑</span>' : ''}${labels[i]}</div>
         </div>
-      `).join('');
+      `).join(''));
       return;
     }
 
@@ -210,20 +212,20 @@ export async function renderAdminRankings(container) {
     const labels = ['2nd', '1st', '3rd'];
     const delays = ['0.3s', '0.1s', '0.5s'];
 
-    swingBar.innerHTML = order.map((s, i) => `
+    renderMarkup(swingBar, order.map((s, i) => `
       <div class="swing-bar-item ${classes[i]}" style="--delay: ${delays[i]};">
         ${s.profilePhotoUrl
         ? `<img src="${s.profilePhotoUrl}" class="swing-bar-avatar" style="--delay:${delays[i]}">`
         : `<div class="swing-bar-avatar" style="--delay:${delays[i]};display:flex;align-items:center;justify-content:center;background:var(--gradient-primary);font-weight:700;font-size:1.2rem;">${getInitials(s.fullName)}</div>`}
-        <div class="swing-bar-name" style="--delay:${delays[i]}">${s.fullName}</div>
+        <div class="swing-bar-name" style="--delay:${delays[i]}">${display(s.fullName)}</div>
         <div class="swing-bar-rank" style="--delay:${delays[i]}">${s.avgMarks} marks</div>
-        <div style="font-size:0.7rem;color:var(--neutral-400);--delay:${delays[i]}">📍 ${s.district || ''}</div>
+        <div style="font-size:0.7rem;color:var(--neutral-400);--delay:${delays[i]}">📍 ${display(s.district || '')}</div>
         <div class="swing-bar-bar" style="--delay:${delays[i]}">
           ${classes[i] === 'gold' ? '<span class="swing-bar-crown">👑</span>' : ''}
           ${labels[i]}
         </div>
       </div>
-    `).join('');
+    `).join(''));
   }
 
   function renderRankingTable(ranked) {
@@ -232,7 +234,7 @@ export async function renderAdminRankings(container) {
       tbody.innerHTML = '<tr><td colspan="6"><div class="empty-state" style="padding:1rem;"><p class="text-muted">No rankings available</p></div></td></tr>';
       return;
     }
-    tbody.innerHTML = ranked.map((s, i) => `
+    renderMarkup(tbody, ranked.map((s, i) => `
       <tr>
         <td>
           <span style="font-weight:700;font-size:var(--fs-lg);${i === 0 ? 'color:var(--gold)' : i === 1 ? 'color:var(--silver)' : i === 2 ? 'color:var(--bronze)' : 'color:var(--neutral-300)'}">
@@ -244,15 +246,15 @@ export async function renderAdminRankings(container) {
             <div class="user-avatar" style="width:36px;height:36px;font-size:0.7rem;">
               ${s.profilePhotoUrl ? `<img src="${s.profilePhotoUrl}">` : getInitials(s.fullName)}
             </div>
-            <span style="font-weight:500;">${s.fullName}</span>
+            <span style="font-weight:500;">${display(s.fullName)}</span>
           </div>
         </td>
-        <td style="font-family:monospace;color:var(--cyan-400);">${s.registrationNo}</td>
-        <td>${s.stream}</td>
-        <td>${s.district}</td>
+        <td style="font-family:monospace;color:var(--cyan-400);">${display(s.registrationNo)}</td>
+        <td>${display(s.stream)}</td>
+        <td>${display(s.district)}</td>
         <td style="font-weight:700;color:var(--white);font-size:var(--fs-lg);">${s.avgMarks}</td>
       </tr>
-    `).join('');
+    `).join(''));
   }
 
   // Event listeners — auto-filter on any change

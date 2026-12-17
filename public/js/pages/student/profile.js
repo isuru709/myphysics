@@ -1,3 +1,5 @@
+import { renderMarkup } from '../../services/render.js';
+import { display } from '../../services/results.js';
 // ================================================
 // Student Profile (Editable) - Physics LMS
 // ================================================
@@ -9,7 +11,7 @@ import { updateStudentProfile, changePassword } from '../../auth.js';
 
 export function renderStudentProfile(container) {
   const p = store.get('userProfile');
-  container.innerHTML = renderDashboardLayout('My Profile', `
+  renderMarkup(container, renderDashboardLayout('My Profile', `
     <div class="page-header">
       <div>
         <h1>👤 My Profile</h1>
@@ -24,7 +26,7 @@ export function renderStudentProfile(container) {
             <div class="user-avatar" style="width:100px;height:100px;font-size:2rem;margin:0 auto 0.5rem;">${getInitials(p?.fullName)}</div>
           </div>
           <h3 style="margin-top:0.5rem;">${p?.fullName || '—'}</h3>
-          <p style="font-size:var(--fs-sm);color:var(--neutral-400);">${p?.email || ''}</p>
+          <p style="font-size:var(--fs-sm);color:var(--neutral-400);">${display(p?.email || '')}</p>
           <span class="badge badge-success" style="margin-top:0.5rem;">Active Student</span>
         </div>
         <hr style="border-color:var(--glass-border);margin:1rem 0;">
@@ -38,7 +40,7 @@ export function renderStudentProfile(container) {
     ].map(([l, v]) => `
             <div>
               <div style="font-size:var(--fs-xs);color:var(--neutral-500);">${l}</div>
-              <div style="font-size:var(--fs-sm);font-weight:600;color:var(--white);">${v || '—'}</div>
+              <div style="font-size:var(--fs-sm);font-weight:600;color:var(--white);">${display(v || '—')}</div>
             </div>
           `).join('')}
         </div>
@@ -50,31 +52,31 @@ export function renderStudentProfile(container) {
           <h4 style="margin-bottom:1rem;">✏️ Edit Personal Info</h4>
           <div class="form-group mb-3">
             <label class="form-label">Full Name</label>
-            <input type="text" class="form-input" id="edit-name" value="${p?.fullName || ''}" />
+            <input type="text" class="form-input" id="edit-name" value="${display(p?.fullName || '')}" />
           </div>
           <div class="form-row mb-3">
             <div class="form-group">
               <label class="form-label">School</label>
-              <input type="text" class="form-input" id="edit-school" value="${p?.school || ''}" />
+              <input type="text" class="form-input" id="edit-school" value="${display(p?.school || '')}" />
             </div>
             <div class="form-group">
               <label class="form-label">Hometown</label>
-              <input type="text" class="form-input" id="edit-hometown" value="${p?.hometown || ''}" />
+              <input type="text" class="form-input" id="edit-hometown" value="${display(p?.hometown || '')}" />
             </div>
           </div>
           <div class="form-row mb-3">
             <div class="form-group">
               <label class="form-label">Guardian Name</label>
-              <input type="text" class="form-input" id="edit-guardian" value="${p?.guardianName || ''}" />
+              <input type="text" class="form-input" id="edit-guardian" value="${display(p?.guardianName || '')}" />
             </div>
             <div class="form-group">
               <label class="form-label">Guardian Relation</label>
-              <input type="text" class="form-input" id="edit-relation" value="${p?.guardianRelation || ''}" />
+              <input type="text" class="form-input" id="edit-relation" value="${display(p?.guardianRelation || '')}" />
             </div>
           </div>
           <div class="form-group mb-4">
             <label class="form-label">Guardian Contact</label>
-            <input type="tel" class="form-input" id="edit-contact" value="${p?.guardianContact || ''}" />
+            <input type="tel" class="form-input" id="edit-contact" value="${display(p?.guardianContact || '')}" />
           </div>
           <button class="btn btn-primary" id="save-profile">💾 Save Changes</button>
         </div>
@@ -97,7 +99,7 @@ export function renderStudentProfile(container) {
         </div>
       </div>
     </div>
-  `);
+  `));
   attachLayoutListeners();
 
   // ------ Save Profile Changes ------

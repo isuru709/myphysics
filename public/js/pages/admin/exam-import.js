@@ -1,3 +1,5 @@
+import { renderMarkup } from '../../services/render.js';
+import { approvedStudents } from '../../services/roster.js';
 import { canImport } from '../../services/results.js';
 import { headersFor, templateRows, downloadCsv, parseCsv, rosterByIndex } from '../../services/marks-csv.js';
 
@@ -20,19 +22,20 @@ export async function renderExamImport(container, params) {
   if (!testId) { window.location.hash = '#/admin/tests'; return; }
   
   const batch = store.get('selectedBatch');
-  container.innerHTML = renderDashboardLayout('Exam Import', `
+  renderMarkup(container, renderDashboardLayout('Exam Import', `
     <div class="page-header">
       <div>
         <h1>📊 Exam Import</h1>
         <p class="page-header-subtitle">Loading test details...</p>
       </div>
-      <button class="btn btn-secondary" onclick="window.history.back()">Back</button>
+      <button class="btn btn-secondary" id="exam-back">Back</button>
     </div>
     <div id="import-content">
        <div class="skeleton skeleton-card" style="height:200px;"></div>
     </div>
-  `);
+  `));
   attachLayoutListeners();
+  document.getElementById('exam-back').onclick = () => window.history.back();
 
   try {
     const snap = await db.collection('batches').doc(batch).collection('tests').doc(testId).get();
@@ -43,12 +46,11 @@ export async function renderExamImport(container, params) {
       throw new Error('Only assigned staff can edit hidden multipart exams.');
     }
     // Load roster
-    const usersSnap = await db.collection('users').where('role', '==', 'student').where('alYear', '==', batch).get();
-    roster = usersSnap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(s => s.status === 'approved' && !s.banned);
+    roster = await approvedStudents(batch);
 
     renderImportUI();
   } catch(e) {
-    document.getElementById('import-content').innerHTML = `<div class="card"><p class="text-error">${escapeText(e.message)}</p></div>`;
+    renderMarkup(document.getElementById('import-content'), `<div class="card"><p class="text-error">${escapeText(e.message)}</p></div>`);
   }
 }
 
@@ -61,7 +63,7 @@ function renderImportUI() {
     return;
   }
 
-  el.innerHTML = `
+  renderMarkup(el, `
     <div class="card mb-4">
       <h3>${escapeText(testDoc.name)}</h3>
       <p style="font-size:var(--fs-sm);color:var(--neutral-400);margin-bottom:1rem;">Select a part to import marks or perform manual corrections.</p>
@@ -70,7 +72,7 @@ function renderImportUI() {
       </div>
     </div>
     <div id="part-workspace"></div>
-  `;
+  `);
   
   document.querySelectorAll('#part-tabs .tab').forEach(tab => {
     tab.addEventListener('click', () => {
@@ -113,7 +115,7 @@ function renderWorkspaceContent() {
   const ws = document.getElementById('part-workspace');
   const partConfig = testDoc.parts[currentPartId];
   
-  ws.innerHTML = `
+  renderMarkup(ws, `
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;">
       <div class="card">
          <h4 style="margin-bottom:1rem;">📥 Import via Spreadsheet</h4>
@@ -173,7 +175,7 @@ function renderWorkspaceContent() {
       </div>
       <button class="btn btn-primary" id="btn-confirm-import" disabled>Commit Import</button>
     </div>
-  `;
+  `);
 
   document.getElementById('btn-download-tpl').onclick = () => downloadTemplate(false);
   document.getElementById('btn-download-csv').onclick = () => downloadTemplate(true);
@@ -345,17 +347,17 @@ function showPreviewErrors(globalErrors, rowErrors, data) {
   const allErrs = [...globalErrors, ...rowErrors];
   
   if (allErrs.length > 0) {
-      errContainer.innerHTML = `<div style="background:var(--error-bg);padding:1rem;border-radius:4px;color:var(--error-400);font-size:13px;max-height:200px;overflow-y:auto;">
+      renderMarkup(errContainer, `<div style="background:var(--error-bg);padding:1rem;border-radius:4px;color:var(--error-400);font-size:13px;max-height:200px;overflow-y:auto;">
          <strong style="display:block;margin-bottom:8px;">Validation Failed (${allErrs.length} errors)</strong>
          <ul style="margin:0;padding-left:1rem;">${allErrs.map(e => `<li>${escapeText(e)}</li>`).join('')}</ul>
-      </div>`;
+      </div>`);
       document.getElementById('preview-table').innerHTML = '';
       document.getElementById('btn-confirm-import').disabled = true;
       currentPreviewData = null;
   } else {
-      errContainer.innerHTML = `<div style="background:var(--success-bg);padding:1rem;border-radius:4px;color:var(--success-400);font-size:13px;">
+      renderMarkup(errContainer, `<div style="background:var(--success-bg);padding:1rem;border-radius:4px;color:var(--success-400);font-size:13px;">
          <strong>✅ Validation Passed. ${data.length} rows processed.</strong>
-      </div>`;
+      </div>`);
       
       // Build preview table
       const expectedHeaders = getExpectedHeaders().filter(h => h !== 'index_number');
@@ -394,7 +396,7 @@ function showPreviewErrors(globalErrors, rowErrors, data) {
       });
       
       html += `</tbody>`;
-      document.getElementById('preview-table').innerHTML = html;
+      renderMarkup(document.getElementById('preview-table'), html);
       document.getElementById('btn-confirm-import').disabled = false;
       currentPreviewData = data;
   }
@@ -419,7 +421,7 @@ document.addEventListener('click', async (e) => {
           const batch = store.get('selectedBatch');
           // Each chunk commits independently.
           // The instructor rule checks the target student and both linked writes.
-          const batchSize = store.get('role') === 'admin' ? 200 : 1;
+          const batchSize = 1;
 
           
           for (let i = 0; i < rows.length; i += batchSize) {
@@ -455,7 +457,7 @@ document.addEventListener('click', async (e) => {
                          studentName: d.student.fullName,
                          fields: mergedFields,
                          updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                      }, { merge: true });
+                      });
                       
                       // Add history record
                       writeBatch.set(histRef, {
@@ -464,7 +466,7 @@ document.addEventListener('click', async (e) => {
                           action: 'import',
                           studentUid: sUid,
                           partId,
-                          changes: d.newFields
+                          changes: mergedFields
                       });
                   }
               });
@@ -517,24 +519,25 @@ function showEditModal(studentUid) {
   
   const mc = document.createElement('div');
   mc.id = 'edit-modal-wrapper';
-  mc.innerHTML = `
+  renderMarkup(mc, `
       <div class="modal-overlay" id="edit-overlay">
         <div class="modal">
           <div class="modal-header">
             <h3>Manual Correction - ${escapeText(s.fullName)}</h3>
-            <button class="modal-close" onclick="document.getElementById('edit-modal-wrapper').remove()">✕</button>
+            <button class="modal-close" data-dismiss="edit">✕</button>
           </div>
           <div class="modal-body">
              <div class="alert alert-warning mb-4" style="font-size:12px;">This action will be explicitly recorded in history.</div>
              ${formHtml}
           </div>
           <div class="modal-footer" style="justify-content:space-between;">
-            <button class="btn btn-secondary" onclick="document.getElementById('edit-modal-wrapper').remove()">Cancel</button>
+            <button class="btn btn-secondary" data-dismiss="edit">Cancel</button>
             <button class="btn btn-primary" id="btn-save-correction">Save Correction</button>
           </div>
         </div>
       </div>
-  `;
+  `);
+  mc.querySelectorAll('[data-dismiss]').forEach(button => button.onclick = () => mc.remove());
   document.body.appendChild(mc);
   
   mc.querySelectorAll('.status-sel').forEach(sel => {
@@ -599,7 +602,7 @@ function showEditModal(studentUid) {
              studentName: s.fullName,
              fields: newFields,
              updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-          }, { merge: true });
+          });
           
           writeBatch.set(histRef, {
               timestamp: firebase.firestore.FieldValue.serverTimestamp(),

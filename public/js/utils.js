@@ -1,3 +1,4 @@
+import { renderMarkup } from './services/render.js';
 // ================================================
 // Utility Functions - Physics LMS
 // ================================================
@@ -14,12 +15,13 @@ export function showToast(message, type = 'info', duration = 4000) {
     const icons = { success: '✓', error: '✕', warning: '⚠', info: 'ℹ' };
     const toast = document.createElement('div');
     toast.className = `toast toast-${type}`;
-    toast.innerHTML = `
+    renderMarkup(toast, `
     <span class="toast-icon">${icons[type] || 'ℹ'}</span>
     <span class="toast-message"></span>
-    <button class="toast-close" onclick="this.parentElement.remove()">✕</button>
-  `;
+    <button class="toast-close">✕</button>
+  `);
     toast.querySelector('.toast-message').textContent = String(message);
+    toast.querySelector('.toast-close').onclick = () => toast.remove();
     toastContainer.appendChild(toast);
     setTimeout(() => {
         toast.style.animation = 'slideOutRight 0.3s ease forwards';
@@ -85,7 +87,7 @@ export function el(tag, attrs = {}, children = []) {
     const element = document.createElement(tag);
     for (const [key, value] of Object.entries(attrs)) {
         if (key === 'className') element.className = value;
-        else if (key === 'innerHTML') element.innerHTML = value;
+        else if (key === 'innerHTML') renderMarkup(element, value);
         else if (key === 'textContent') element.textContent = value;
         else if (key.startsWith('on')) element.addEventListener(key.slice(2).toLowerCase(), value);
         else if (key === 'style' && typeof value === 'object') Object.assign(element.style, value);
@@ -101,7 +103,7 @@ export function el(tag, attrs = {}, children = []) {
 // Render into container
 export function render(container, html) {
     if (typeof container === 'string') container = document.querySelector(container);
-    if (container) container.innerHTML = html;
+    if (container) renderMarkup(container, html);
     return container;
 }
 
@@ -110,7 +112,7 @@ export function confirmDialog(message) {
     return new Promise(resolve => {
         const overlay = document.createElement('div');
         overlay.className = 'modal-overlay';
-        overlay.innerHTML = `
+        renderMarkup(overlay, `
       <div class="modal" style="max-width: 400px;">
         <div class="modal-body" style="text-align: center; padding: 2rem;">
           <div style="font-size: 3rem; margin-bottom: 1rem;">⚠️</div>
@@ -122,7 +124,7 @@ export function confirmDialog(message) {
           </div>
         </div>
       </div>
-    `;
+    `);
         document.body.appendChild(overlay);
         overlay.querySelector('#confirm-cancel').onclick = () => { overlay.remove(); resolve(false); };
         overlay.querySelector('#confirm-yes').onclick = () => { overlay.remove(); resolve(true); };
@@ -134,7 +136,7 @@ export function passwordConfirmDialog(message) {
     return new Promise(resolve => {
         const overlay = document.createElement('div');
         overlay.className = 'modal-overlay';
-        overlay.innerHTML = `
+        renderMarkup(overlay, `
       <div class="modal" style="max-width: 400px;">
         <div class="modal-body" style="text-align: center; padding: 2rem;">
           <div style="font-size: 3rem; margin-bottom: 1rem;">🔒</div>
@@ -147,7 +149,7 @@ export function passwordConfirmDialog(message) {
           </div>
         </div>
       </div>
-    `;
+    `);
         document.body.appendChild(overlay);
         const input = overlay.querySelector('#confirm-password-input');
         
@@ -196,8 +198,7 @@ export function firestoreErrorHTML(error) {
         return `<div style="padding:2rem;text-align:center;">
           <div style="font-size:2.5rem;margin-bottom:0.5rem;">🔒</div>
           <div style="font-size:var(--fs-base);color:var(--error-400);font-weight:600;margin-bottom:0.5rem;">Firestore Permission Denied</div>
-          <p style="font-size:var(--fs-sm);color:var(--neutral-400);max-width:400px;margin:0 auto;">Go to <strong>Firebase Console → Firestore Database → Rules</strong>, paste: <code style="background:rgba(255,255,255,0.1);padding:2px 6px;border-radius:4px;">allow read, write: if true;</code> and click <strong>Publish</strong>.</p>
-          <p style="font-size:var(--fs-xs);color:var(--neutral-500);margin-top:0.75rem;">Also do the same for <strong>Storage → Rules</strong>.</p>
+          <p>Check the signed-in account and ask your administrator to verify permissions.</p>
         </div>`;
     }
     return `<div style="padding:2rem;text-align:center;">

@@ -1,3 +1,4 @@
+import { renderMarkup } from '../../services/render.js';
 import { db } from '../../firebase-config.js';
 import { store } from '../../store.js';
 import { renderDashboardLayout, attachLayoutListeners } from '../../layout.js';
@@ -12,19 +13,20 @@ export async function renderExamAnalysis(container, params) {
   if (!testId) { window.location.hash = '#/admin/tests'; return; }
   
   const batch = store.get('selectedBatch');
-  container.innerHTML = renderDashboardLayout('Exam Analysis', `
+  renderMarkup(container, renderDashboardLayout('Exam Analysis', `
     <div class="page-header">
       <div>
         <h1>📈 Exam Analysis</h1>
         <p class="page-header-subtitle">Loading data...</p>
       </div>
-      <button class="btn btn-secondary" onclick="window.history.back()">Back</button>
+      <button class="btn btn-secondary" id="exam-back">Back</button>
     </div>
     <div id="analysis-content">
        <div class="skeleton skeleton-card" style="height:300px;"></div>
     </div>
-  `);
+  `));
   attachLayoutListeners();
+  document.getElementById('exam-back').onclick = () => window.history.back();
 
   try {
     const snap = await db.collection('batches').doc(batch).collection('tests').doc(testId).get();
@@ -46,7 +48,7 @@ export async function renderExamAnalysis(container, params) {
 
     renderAnalysisUI();
   } catch(e) {
-    document.getElementById('analysis-content').innerHTML = `<div class="card"><p class="text-error">${e.message}</p></div>`;
+    renderMarkup(document.getElementById('analysis-content'), `<div class="card"><p class="text-error">${e.message}</p></div>`);
   }
 }
 
@@ -124,7 +126,7 @@ function renderAnalysisUI() {
      });
   }
 
-  el.innerHTML = `
+  renderMarkup(el, `
     <div class="card mb-4">
       <h3 style="margin-bottom:0.5rem;">${testDoc.name}</h3>
       <div style="font-size:var(--fs-sm);color:var(--neutral-400);display:flex;gap:1rem;flex-wrap:wrap;">
@@ -165,7 +167,7 @@ function renderAnalysisUI() {
       <h4 style="margin-bottom:1rem;">⚙️ Final Scoring Configuration</h4>
       ${renderScoringConfigUI()}
     </div>
-  `;
+  `);
   
   if (testDoc.status !== 'confirmed') {
      document.getElementById('btn-confirm-scoring').onclick = confirmScoring;

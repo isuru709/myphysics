@@ -1,3 +1,4 @@
+import { allowedYears, checkStudent } from './services/access.js';
 // ================================================
 // Auth Module - Physics LMS
 // ================================================
@@ -51,7 +52,7 @@ function watchAccess(user, profile) {
         if (!snap.exists) return end();
         const next = snap.data();
         try { sessionRole(next, user.emailVerified); } catch { return end(); }
-        if (['role','status','alYear','canEditMarks'].some(k => next[k] !== profile[k])) {
+        if (JSON.stringify(next.assignedBatches) !== JSON.stringify(profile.assignedBatches) || ['role','status','alYear','canEditMarks'].some(k => next[k] !== profile[k])) {
             stopWatching();
             document.getElementById('app')?.replaceChildren();
             history.replaceState({}, '', location.pathname + '#/login');
@@ -92,7 +93,7 @@ async function startSession(user) {
     store.set('userProfile', profile);
     store.set('role', role);
     store.set('selectedBatch', role === 'student' ? profile.alYear :
-        ['admin', 'instructor', 'sub-teacher'].includes(role) ? localStorage.getItem('selectedBatch') : null);
+        allowedYears(profile, [sessionStorage.getItem('selectedBatch')])[0] || null);
     if (profile.role) watchAccess(user, profile);
     return { ...profile, role };
 }
@@ -116,31 +117,38 @@ export async function login(email, password) {
 // Register a new student (deferred profile — only creates pendingRegistrations doc)
 export async function registerStudent(data, password) {
     try {
-        const cred = await auth.createUserWithEmailAndPassword(data.email, password);
+        checkStudent(data,true);
+        const cred = await auth.createUserWithEmailAndPassword(data.email.trim(), password);
 
+        try {
+            // Store registration data in temporary collection (NOT users/)
+            await db.collection('pendingRegistrations').doc(cred.user.uid).set({
+                email: cred.user.email,
+                fullName: data.fullName,
+                alYear: data.alYear,
+                stream: data.stream,
+                district: data.district,
+                registrationNo: data.registrationNo,
+                nic: data.nic,
+                school: data.school,
+                hometown: data.hometown,
+                guardianName: data.guardianName,
+                guardianRelation: data.guardianRelation,
+                guardianContact: data.guardianContact,
+                createdAt: firebase.firestore.FieldValue.serverTimestamp(),
+            });
+        } catch (error) {
+            // Only remove the just-created account after a definitive rejection.
+            if (error.code === 'permission-denied') await cred.user.delete().catch(() => {});
+            await auth.signOut();
+            throw error;
+        }
         // Send verification email
         try {
             await cred.user.sendEmailVerification();
         } catch (verifyErr) {
             console.warn('Failed to send verification email:', verifyErr.message);
         }
-
-        // Store registration data in temporary collection (NOT users/)
-        await db.collection('pendingRegistrations').doc(cred.user.uid).set({
-            email: cred.user.email,
-            fullName: data.fullName,
-            alYear: data.alYear,
-            stream: data.stream,
-            district: data.district,
-            registrationNo: data.registrationNo,
-            nic: data.nic,
-            school: data.school,
-            hometown: data.hometown,
-            guardianName: data.guardianName,
-            guardianRelation: data.guardianRelation,
-            guardianContact: data.guardianContact,
-            createdAt: firebase.firestore.FieldValue.serverTimestamp(),
-        });
 
         // Keep user signed in for verify-email page
         store.set('user', cred.user);
@@ -225,7 +233,7 @@ export async function registerStaff(email, password, name, role, canEditMarks = 
         try {
             if (auth.currentUser?.uid !== adminUid) throw new Error('Administrator session changed.');
             await db.collection('users').doc(user.uid).set({
-                role, status: 'approved', banned: false,
+                role, status: 'approved', banned: false, assignedBatches: [],
                 email: user.email, fullName: name.trim(),
                 canEditMarks: role === 'instructor' && canEditMarks === true,
                 createdAt: firebase.firestore.FieldValue.serverTimestamp(),
@@ -252,7 +260,16 @@ export async function getUserProfile(uid) {
 // Update student profile (no photo upload — Storage requires paid plan)
 export async function updateStudentProfile(uid, updates) {
     try {
-        await db.collection('users').doc(uid).update(updates);
+        checkStudent(updates);
+        const current = store.get('userProfile');
+        const changes = db.batch();
+        changes.update(db.collection('users').doc(uid), updates);
+        if (current?.role === 'student' && current.status === 'approved') {
+            changes.set(db.collection('batches').doc(current.alYear).collection('roster').doc(uid), {
+                fullName: updates.fullName, registrationNo: String(current.registrationNo)
+            });
+        }
+        await changes.commit();
         // Refresh store
         const profile = await getUserProfile(uid);
         store.set('userProfile', profile);
@@ -282,19 +299,23 @@ export async function changePassword(currentPassword, newPassword) {
 // Logout
 export async function logout() {
     stopWatching();
+    sessionStorage.removeItem('selectedBatch');
     await auth.signOut();
     store.reset();
     router.navigate('/login');
 }
 
 // Login and registration own subsequent sign-ins. Restore only the initial session.
-export function initAuthListener() {
+export async function initAuthListener() {
+    localStorage.removeItem('selectedBatch');
+    await auth.setPersistence(firebase.auth.Auth.Persistence.SESSION);
     return new Promise(resolve => {
         let initial = true;
         auth.onAuthStateChanged(async user => {
             if (!initial) {
                 const old = store.get('user');
                 if (!user || (old && old.uid !== user.uid)) {
+                    sessionStorage.removeItem('selectedBatch');
                     stopWatching();
                     store.reset();
                     if (old) {

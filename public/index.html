@@ -32,20 +32,7 @@
       </div>
     </div>
   </div>
-  <script>
-    function showStartupError(msg) {
-      var loader = document.getElementById('loading-screen');
-      if (loader && !loader.classList.contains('hidden')) {
-        loader.innerHTML = '<div class="loader-container" style="color:var(--error-400); text-align:center;"><div style="font-size:3rem;margin-bottom:1rem;">⚠️</div><h2 style="margin-bottom:0.5rem;">Startup Error</h2><p style="font-size:0.9rem;color:var(--neutral-400);margin-bottom:1rem;word-wrap:break-word;max-width:80%;margin-left:auto;margin-right:auto;">' + msg + '</p><button onclick="window.location.reload()" style="padding:8px 16px; background:var(--error-400); color:white; border:none; border-radius:4px; cursor:pointer; font-family:var(--font-heading); font-weight:600;">Reload Page</button></div>';
-      }
-    }
-    window.addEventListener('error', function(e) {
-      showStartupError(e.message || 'Application failed to load.');
-    });
-    window.addEventListener('unhandledrejection', function(e) {
-      showStartupError(e.reason ? (e.reason.message || e.reason) : 'Application failed to load.');
-    });
-  </script>
+  <script type="module" src="/js/startup.js"></script>
   <script type="module" src="/js/app.js"></script>
 </body>
 

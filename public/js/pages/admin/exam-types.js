@@ -1,10 +1,11 @@
+import { renderMarkup } from '../../services/render.js';
 import { store } from '../../store.js';
 import { renderDashboardLayout, attachLayoutListeners } from '../../layout.js';
 import { showToast, confirmDialog } from '../../utils.js';
 import { ExamService } from '../../services/exam-service.js';
 
 export async function renderAdminExamTypes(container) {
-  container.innerHTML = renderDashboardLayout('Manage Exam Types', `
+  renderMarkup(container, renderDashboardLayout('Manage Exam Types', `
     <div class="page-header">
       <div>
         <h1>📑 Exam Types</h1>
@@ -16,7 +17,7 @@ export async function renderAdminExamTypes(container) {
       <div class="skeleton skeleton-card mb-4"></div>
     </div>
     <div id="type-modal-container"></div>
-  `);
+  `));
   attachLayoutListeners();
 
   let types = [];
@@ -38,7 +39,7 @@ export async function renderAdminExamTypes(container) {
       return;
     }
     
-    el.innerHTML = types.map(t => `
+    renderMarkup(el, types.map(t => `
       <div class="card mb-4" style="display:flex;align-items:center;justify-content:space-between;gap:1rem;">
         <div>
           <h4 style="display:flex;align-items:center;gap:8px;">
@@ -56,7 +57,7 @@ export async function renderAdminExamTypes(container) {
           </button>
         </div>
       </div>
-    `).join('');
+    `).join(''));
 
     el.querySelectorAll('.rename-type').forEach(btn => {
       btn.addEventListener('click', () => showRenameModal(btn.dataset.id, btn.dataset.name));
@@ -86,7 +87,7 @@ export async function renderAdminExamTypes(container) {
 
   function showRenameModal(id, currentName) {
     const mc = document.getElementById('type-modal-container');
-    mc.innerHTML = `
+    renderMarkup(mc, `
       <div class="modal-overlay" id="rename-overlay">
         <div class="modal">
           <div class="modal-header">
@@ -102,7 +103,7 @@ export async function renderAdminExamTypes(container) {
           </div>
         </div>
       </div>
-    `;
+    `);
     const closeModal = () => mc.innerHTML = '';
     document.getElementById('close-rename').onclick = closeModal;
     document.getElementById('cancel-rename').onclick = closeModal;

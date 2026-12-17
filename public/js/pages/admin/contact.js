@@ -1,3 +1,4 @@
+import { renderMarkup } from '../../services/render.js';
 // ================================================
 // Admin - Contact Board - Physics LMS
 // ================================================
@@ -6,7 +7,7 @@ import { renderDashboardLayout, attachLayoutListeners } from '../../layout.js';
 import { showToast } from '../../utils.js';
 
 export async function renderAdminContact(container) {
-    container.innerHTML = renderDashboardLayout('Contact Board', `
+    renderMarkup(container, renderDashboardLayout('Contact Board', `
     <div class="page-header">
       <div>
         <h1>📞 Contact Board</h1>
@@ -32,7 +33,7 @@ export async function renderAdminContact(container) {
       </div>
       <button class="btn btn-primary" id="save-contact">💾 Save Contact Info</button>
     </div>
-  `);
+  `));
     attachLayoutListeners();
 
     // Load existing

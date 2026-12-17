@@ -1,3 +1,5 @@
+import { renderMarkup } from '../../services/render.js';
+import { display } from '../../services/results.js';
 // ================================================
 // Admin - Q&A Oversight - Physics LMS
 // ================================================
@@ -8,7 +10,7 @@ import { showToast, confirmDialog, formatDateTime, timeAgo } from '../../utils.j
 
 export async function renderAdminQA(container) {
   const batch = store.get('selectedBatch');
-  container.innerHTML = renderDashboardLayout('Q&A Oversight', `
+  renderMarkup(container, renderDashboardLayout('Q&A Oversight', `
     <div class="page-header">
       <div>
         <h1>❓ Q&A Oversight</h1>
@@ -24,7 +26,7 @@ export async function renderAdminQA(container) {
       <div class="skeleton skeleton-card mb-4"></div>
     </div>
     <div id="qa-modal-container"></div>
-  `);
+  `));
   attachLayoutListeners();
 
   let doubts = [];
@@ -39,11 +41,11 @@ export async function renderAdminQA(container) {
     } catch (err) {
       console.error('QA load error:', err);
       const isPermission = err.message?.includes('permission');
-      document.getElementById('qa-list').innerHTML = `<div style="padding:2rem;text-align:center;">
+      renderMarkup(document.getElementById('qa-list'), `<div style="padding:2rem;text-align:center;">
               <div style="font-size:2rem;margin-bottom:0.5rem;">${isPermission ? '🔒' : '❌'}</div>
               <div style="font-size:var(--fs-sm);color:var(--error-400);font-weight:600;">${isPermission ? 'Firestore Permission Denied' : 'Failed to load doubts'}</div>
               ${isPermission ? '<p style="font-size:var(--fs-xs);color:var(--neutral-400);margin-top:0.5rem;">Access Denied. Ensure your session is valid.</p>' : ''}
-            </div>`;
+            </div>`);
     }
   }
 
@@ -54,15 +56,15 @@ export async function renderAdminQA(container) {
       el.innerHTML = '<div class="empty-state"><div class="empty-state-icon">❓</div><div class="empty-state-title">No doubts found</div></div>';
       return;
     }
-    el.innerHTML = filtered.map(d => `
+    renderMarkup(el, filtered.map(d => `
       <div class="card mb-4 qa-item" data-id="${d.id}" style="cursor:pointer;">
         <div style="display:flex;justify-content:space-between;align-items:start;">
           <div style="flex:1;">
             <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
-              <span style="font-weight:600;">${d.studentName || 'Student'}</span>
+              <span style="font-weight:600;">${display(d.studentName || 'Student')}</span>
               <span class="badge ${d.status === 'open' ? 'badge-warning' : 'badge-success'}">${d.status}</span>
             </div>
-            <p style="font-size:var(--fs-sm);color:var(--neutral-300);margin-bottom:4px;">${d.text || ''}</p>
+            <p style="font-size:var(--fs-sm);color:var(--neutral-300);margin-bottom:4px;">${display(d.text || '')}</p>
             ${d.imageUrl ? '<span style="font-size:var(--fs-xs);color:var(--cyan-400);">📎 Has attachment</span>' : ''}
           </div>
           <div style="display:flex;align-items:center;gap:8px;">
@@ -71,7 +73,7 @@ export async function renderAdminQA(container) {
           </div>
         </div>
       </div>
-    `).join('');
+    `).join(''));
 
     el.querySelectorAll('.qa-item').forEach(item => {
       item.addEventListener('click', (e) => {
@@ -112,23 +114,23 @@ export async function renderAdminQA(container) {
     const replies = repliesSnap.docs.map(d => d.data());
 
     const mc = document.getElementById('qa-modal-container');
-    mc.innerHTML = `
+    renderMarkup(mc, `
       <div class="modal-overlay" id="qa-overlay">
         <div class="modal modal-lg">
           <div class="modal-header">
-            <h3>Doubt Thread — ${doubt.studentName || 'Student'}</h3>
+            <h3>Doubt Thread — ${display(doubt.studentName || 'Student')}</h3>
             <button class="modal-close" id="close-qa">✕</button>
           </div>
           <div class="modal-body" style="max-height:50vh;overflow-y:auto;">
             <div class="qa-thread">
               <div class="qa-message student">
-                <p>${doubt.text}</p>
+                <p>${display(doubt.text)}</p>
                 ${doubt.imageUrl ? `<img src="${doubt.imageUrl}" alt="attachment">` : ''}
                 <div class="qa-message-meta">${formatDateTime(doubt.createdAt)}</div>
               </div>
               ${replies.map(r => `
                 <div class="qa-message ${r.authorRole === 'student' ? 'student' : 'teacher'}">
-                  <p>${r.text || ''}</p>
+                  <p>${display(r.text || '')}</p>
                   ${r.imageUrl ? `<img src="${r.imageUrl}" alt="attachment">` : ''}
                   <div class="qa-message-meta">${r.authorRole === 'student' ? '🧑‍🎓 Student' : r.authorRole === 'admin' ? '🛡️ Admin' : '👨‍🏫 Instructor'} · ${formatDateTime(r.createdAt)}</div>
                 </div>
@@ -149,7 +151,7 @@ export async function renderAdminQA(container) {
           </div>
         </div>
       </div>
-    `;
+    `);
     document.getElementById('close-qa').onclick = () => mc.innerHTML = '';
     document.getElementById('close-qa-2').onclick = () => mc.innerHTML = '';
     document.getElementById('qa-overlay').onclick = (e) => { if (e.target === e.currentTarget) mc.innerHTML = ''; };
@@ -157,6 +159,7 @@ export async function renderAdminQA(container) {
     // Send reply
     document.getElementById('send-reply').addEventListener('click', async () => {
       const text = document.getElementById('reply-text').value.trim();
+      if (text.length > 5000) return showToast('Use at most 5000 characters.', 'warning');
       if (!text) { showToast('Enter a reply', 'warning'); return; }
 
       const btn = document.getElementById('send-reply');

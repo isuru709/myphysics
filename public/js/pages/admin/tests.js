@@ -1,3 +1,5 @@
+import { renderMarkup } from '../../services/render.js';
+import { approvedStudents } from '../../services/roster.js';
 import { canImport, rankingRows, display } from '../../services/results.js';
 // ================================================
 // Admin - Tests & Marks Management - Physics LMS
@@ -21,7 +23,7 @@ export async function renderAdminTests(container) {
   }
   let currentCategory = CATEGORIES.length > 0 ? CATEGORIES[0].id : '';
 
-  container.innerHTML = renderDashboardLayout('Tests & Marks', `
+  renderMarkup(container, renderDashboardLayout('Tests & Marks', `
     <div class="page-header">
       <div>
         <h1>📝 Tests & Marks</h1>
@@ -36,7 +38,7 @@ export async function renderAdminTests(container) {
       <div class="skeleton skeleton-card mb-4"></div>
     </div>
     <div id="test-modal-container"></div>
-  `);
+  `));
   attachLayoutListeners();
   if (!isAdmin) document.getElementById('create-test-btn').remove();
 
@@ -46,9 +48,7 @@ export async function renderAdminTests(container) {
   // Load students for mark sheet
   async function loadStudents() {
     try {
-      const snap = await db.collection('users')
-        .where('role', '==', 'student').where('alYear', '==', batch).get();
-      students = snap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(s => s.status === 'approved' && !s.banned);
+      students = await approvedStudents(batch);
     } catch (err) {
       console.error('Load students error:', err);
     }
@@ -70,11 +70,11 @@ export async function renderAdminTests(container) {
     } catch (err) {
       console.error('Load tests error:', err);
       const isPermission = err.message?.includes('permission');
-      document.getElementById('tests-list').innerHTML = `<div style="padding:2rem;text-align:center;">
+      renderMarkup(document.getElementById('tests-list'), `<div style="padding:2rem;text-align:center;">
               <div style="font-size:2rem;margin-bottom:0.5rem;">${isPermission ? '🔒' : '❌'}</div>
               <div style="font-size:var(--fs-sm);color:var(--error-400);font-weight:600;">${isPermission ? 'Firestore Permission Denied' : 'Failed to load tests'}</div>
               ${isPermission ? '<p style="font-size:var(--fs-xs);color:var(--neutral-400);margin-top:0.5rem;">Access Denied. Ensure your session is valid.</p>' : ''}
-            </div>`;
+            </div>`);
     }
   }
 
@@ -84,7 +84,7 @@ export async function renderAdminTests(container) {
       el.innerHTML = `<div class="empty-state"><div class="empty-state-icon">📝</div><div class="empty-state-title">No tests in this category</div><div class="empty-state-text">Create a test to get started</div></div>`;
       return;
     }
-    el.innerHTML = tests.map(t => `
+    renderMarkup(el, tests.map(t => `
       <div class="card mb-4" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem;">
         <div>
           <h4 style="display:flex;align-items:center;gap:8px;">
@@ -106,7 +106,7 @@ export async function renderAdminTests(container) {
           <button class="btn btn-ghost btn-sm delete-test" data-id="${t.id}">🗑️</button>
         </div>
       </div>
-    `).join('');
+    `).join(''));
 
     if (!isAdmin) {
       el.querySelectorAll('.toggle-lock,.delete-test,.view-marks-btn').forEach(b => b.remove());
@@ -211,7 +211,7 @@ export async function renderAdminTests(container) {
   // Upload marks modal
   function showUploadModal(testId, testName) {
     const mc = document.getElementById('test-modal-container');
-    mc.innerHTML = `
+    renderMarkup(mc, `
       <div class="modal-overlay" id="upload-overlay">
         <div class="modal modal-lg">
           <div class="modal-header">
@@ -249,7 +249,7 @@ export async function renderAdminTests(container) {
           </div>
         </div>
       </div>
-    `;
+    `);
 
     const closeModal = () => mc.innerHTML = '';
     document.getElementById('close-upload').onclick = closeModal;
@@ -277,14 +277,15 @@ export async function renderAdminTests(container) {
 
           // Skip header row
           const rows = raw.slice(1).filter(r => r[0]);
-          const studentMap = {};
+          const studentMap = Object.create(null);
           students.forEach(s => { studentMap[s.registrationNo] = s; });
 
           parsedData = rows.map(r => {
             const id = String(r[0]).trim();
-            const marks = parseFloat(r[1]);
+            const marks = String(r[1] ?? '').trim() ? Number(r[1]) : NaN;
             const found = studentMap[id];
-            const valid = found && !isNaN(marks);
+            const exam = tests.find(t => t.id === testId);
+            const valid = found && Number.isFinite(marks) && marks >= 0 && marks <= (exam?.maxMarks ?? exam?.totalMarks ?? 100);
             return { studentId: id, marks: isNaN(marks) ? null : marks, valid, studentUid: found?.uid, studentName: found?.fullName };
           });
 
@@ -295,12 +296,12 @@ export async function renderAdminTests(container) {
 
           const validCount = parsedData.filter(d => d.valid).length;
           const errorCount = parsedData.filter(d => !d.valid).length;
-          document.getElementById('marks-summary').innerHTML = `
+          renderMarkup(document.getElementById('marks-summary'), `
             <span class="badge badge-success">${validCount} valid</span>
             ${errorCount > 0 ? `<span class="badge badge-error" style="margin-left:4px;">${errorCount} errors</span>` : ''}
-          `;
+          `);
 
-          document.getElementById('marks-preview-table').innerHTML = `
+          renderMarkup(document.getElementById('marks-preview-table'), `
             <thead><tr><th>Student ID</th><th>Name</th><th>Marks</th><th>Status</th></tr></thead>
             <tbody>
               ${parsedData.map(d => `
@@ -312,7 +313,7 @@ export async function renderAdminTests(container) {
                 </tr>
               `).join('')}
             </tbody>
-          `;
+          `);
 
           document.getElementById('confirm-upload').disabled = validCount === 0;
         } catch (err) {
@@ -341,7 +342,7 @@ export async function renderAdminTests(container) {
         hide.delete(exam.collection('rankings').doc('published'));
         await hide.commit();
         // Batch write marks
-        const batchSize = 500;
+        const batchSize = 100;
         let saved = 0;
         for (let i = 0; i < validData.length; i += batchSize) {
           const chunk = validData.slice(i, i + batchSize);
@@ -372,7 +373,7 @@ export async function renderAdminTests(container) {
   // View marks modal
   async function showViewMarksModal(testId, testName) {
     const mc = document.getElementById('test-modal-container');
-    mc.innerHTML = `
+    renderMarkup(mc, `
       <div class="modal-overlay" id="view-marks-overlay">
         <div class="modal modal-lg">
           <div class="modal-header">
@@ -392,7 +393,7 @@ export async function renderAdminTests(container) {
           </div>
         </div>
       </div>
-    `;
+    `);
     const closeModal = () => mc.innerHTML = '';
     document.getElementById('close-view-marks').onclick = closeModal;
     document.getElementById('close-view-marks-2').onclick = closeModal;
@@ -400,7 +401,7 @@ export async function renderAdminTests(container) {
 
     const snap = await db.collection('batches').doc(batch).collection('tests').doc(testId).collection('marks').get();
     const marks = snap.docs.map(d => d.data()).sort((a, b) => (b.marks || 0) - (a.marks || 0));
-    document.getElementById('view-marks-tbody').innerHTML = marks.length === 0
+    renderMarkup(document.getElementById('view-marks-tbody'), marks.length === 0
       ? '<tr><td colspan="4"><div class="empty-state" style="padding:1rem;"><p class="text-muted">No marks uploaded yet</p></div></td></tr>'
       : marks.map((m, i) => `
         <tr>
@@ -409,7 +410,7 @@ export async function renderAdminTests(container) {
           <td>${display(m.studentName || '—')}</td>
           <td style="font-weight:600;color:var(--white);">${m.marks}</td>
         </tr>
-      `).join('');
+      `).join(''));
   }
 
   // Create test modal
@@ -417,7 +418,7 @@ export async function renderAdminTests(container) {
     const mc = document.getElementById('test-modal-container');
     const activeCategories = CATEGORIES.filter(c => c.active);
     
-    mc.innerHTML = `
+    renderMarkup(mc, `
       <div class="modal-overlay" id="create-test-overlay">
         <div class="modal" style="max-width: 600px;">
           <div class="modal-header">
@@ -491,7 +492,7 @@ export async function renderAdminTests(container) {
           </div>
         </div>
       </div>
-    `;
+    `);
     const closeModal = () => mc.innerHTML = '';
     document.getElementById('close-create').onclick = closeModal;
     document.getElementById('cancel-create').onclick = closeModal;

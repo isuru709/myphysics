@@ -1,3 +1,4 @@
+import { renderMarkup } from '../services/render.js';
 // ================================================
 // Banned/Suspended Screen - Physics LMS
 // ================================================
@@ -8,7 +9,7 @@ export function renderBannedPage(container) {
     const profile = store.get('userProfile');
     const reason = profile?.bannedReason;
 
-    container.innerHTML = `
+    renderMarkup(container, `
     <div class="pending-screen">
       <div class="pending-card" style="max-width: 480px;">
         <div class="pending-icon">🚫</div>
@@ -28,6 +29,6 @@ export function renderBannedPage(container) {
         <button class="btn btn-secondary" id="banned-logout">Sign Out</button>
       </div>
     </div>
-  `;
+  `);
     document.getElementById('banned-logout').addEventListener('click', logout);
 }
