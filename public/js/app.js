@@ -53,8 +53,19 @@ import { renderStudentContact } from './pages/student/contact.js';
 const app = document.getElementById('app');
 
 function renderPage(renderFn, params) {
+    const sidebarScrollTop = app.querySelector('.sidebar-nav')?.scrollTop ?? 0;
     app.innerHTML = '';
-    renderFn(app, params);
+    const renderResult = renderFn(app, params);
+    const restoreSidebarScroll = () => {
+        const sidebarNav = app.querySelector('.sidebar-nav');
+        if (!sidebarNav) return false;
+        sidebarNav.scrollTop = sidebarScrollTop;
+        return true;
+    };
+
+    if (!restoreSidebarScroll() && renderResult && typeof renderResult.then === 'function') {
+        renderResult.then(restoreSidebarScroll);
+    }
 }
 
 // Setup routes
