@@ -1,3 +1,4 @@
+import { scoringVersion } from '../../services/scoring.js';
 import { validatePlan } from '../../services/physics.js';
 import { publishPhysics } from '../../services/publish.js';
 import { renderMarkup } from '../../services/render.js';
@@ -457,7 +458,7 @@ export async function renderAdminTests(container) {
             <h4 style="margin-top: 1.5rem; margin-bottom: 0.5rem; border-bottom: 1px solid var(--neutral-800); padding-bottom: 0.5rem;">Exam Parts</h4>
             
             <button type="button" class="btn btn-secondary mb-4" id="physics-preset">Use A/L Physics preset</button>
-            <p class="mb-4">The preset fills all sections. Edit the maxima to match your marking scheme. For a shorter test, disable sections or clear unused question maxima.</p>
+            <p class="mb-4">The preset gives 50 points to Paper I and 50 to Paper II. Structured questions are worth 100 each. Choose four essays worth 150 each. For Q9 and Q10, choose A or B per question. For a shorter test, disable sections or clear unused question maxima. A single paper scales to 100%. With both papers, each contributes 50%. The written maximum uses the chosen questions.</p>
             <!-- MCQ -->
             <div style="margin-bottom: 1rem;">
               <label style="display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:0.5rem;">
@@ -541,8 +542,8 @@ export async function renderAdminTests(container) {
       for (const [id,value] of Object.entries({'mcq-count':50,'mcq-choices':5,'mcq-max':50,'essay-select':4,'essay-mode':'either'})) {
         document.getElementById(id).value = value;
       }
-      mc.querySelectorAll('#se-config input').forEach(el => el.value = 20);
-      mc.querySelectorAll('#essay-config input:not(#essay-select)').forEach(el => el.value = 25);
+      mc.querySelectorAll('#se-config input').forEach(el => el.value = 100);
+      mc.querySelectorAll('#essay-config input:not(#essay-select)').forEach(el => el.value = 150);
     };
     // Toggle parts config
     document.getElementById('has-mcq').onchange = (e) => {
@@ -623,7 +624,8 @@ export async function renderAdminTests(container) {
           typeId, 
           locked: false, 
           marksCount: 0,
-          status: 'unconfirmed',
+          status: 'confirmed',
+          scoringVersion,
           engine: 3,
           parts,
           createdAt: firebase.firestore.FieldValue.serverTimestamp(),

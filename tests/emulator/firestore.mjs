@@ -113,6 +113,15 @@ function pair(uid,exam,studentUid,id,actorUid=uid,mark=30,part='mcq',key='mcq_ma
     write(exam+'/history/'+id,{actorUid,studentUid,partId:part,changes:different?{}:fields,action:'import'},'timestamp')];
   return request(uid,':commit','POST',{writes});
 }
+const full = test+'full';
+const fullParts = structuredClone(plan.parts);
+fullParts.se.fields.Q1.max = 100;
+for (const item of Object.values(fullParts.essay.fields)) item.max = 150;
+await check('full paper draft',put('admin',full,{engine:3,locked:false,parts:fullParts,scoringVersion:'physics-equal-papers-v1'}));
+for (const [part,k,limit] of [['se','Q1',100],['essay','Q9_A',150],['essay','Q10_B',150]]) {
+  await check(k+' at limit', pair('editor',full,'alice',k+'limit','editor',limit,part,k));
+  await check(k+' above limit',pair('editor',full,'alice',k+'over','editor',limit+1,part,k),403);
+}
 await check('published admin blocked',pair('admin',live,'alice','pubAdmin'),403);
 await check('freeze review',put('admin',draft,{...plan,locked:false,reviewToken:'checking'}));
 await check('frozen instructor',pair('editor',draft,'alice','freezeTeacher'),403);

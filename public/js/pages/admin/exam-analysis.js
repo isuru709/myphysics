@@ -1,14 +1,18 @@
+import { calculateScore, hasScoring, scoreText } from '../../services/scoring.js';
+import { display } from '../../services/results.js';
 import { renderMarkup } from '../../services/render.js';
 import { db } from '../../firebase-config.js';
 import { store } from '../../store.js';
 import { renderDashboardLayout, attachLayoutListeners } from '../../layout.js';
 import { showToast, formatDate } from '../../utils.js';
 
+let analysisVersion = 0;
 let testDoc = null;
 let roster = [];
 let allMarks = {}; // partId -> studentUid -> fields
 
 export async function renderExamAnalysis(container, params) {
+  const version = ++analysisVersion;
   const testId = params.testId || new URLSearchParams(window.location.hash.split('?')[1]).get('testId');
   if (!testId) { window.location.hash = '#/admin/tests'; return; }
   
@@ -30,25 +34,30 @@ export async function renderExamAnalysis(container, params) {
 
   try {
     const snap = await db.collection('batches').doc(batch).collection('tests').doc(testId).get();
+    if (version !== analysisVersion) return;
     if (!snap.exists) throw new Error('Test not found');
     testDoc = { id: snap.id, ...snap.data() };
     
     // Load roster
     const usersSnap = await db.collection('users').where('role', '==', 'student').where('alYear', '==', batch).get();
-    roster = usersSnap.docs.map(d => ({ uid: d.id, ...d.data() })).filter(s => s.status === 'approved');
+    if (version !== analysisVersion) return;
+    roster = usersSnap.docs.map(d => ({ ...d.data(), uid:d.id })).filter(s => s.status === 'approved' && !s.banned);
+    allMarks = {};
 
     // Load marks for all parts
     const parts = Object.keys(testDoc.parts || {});
     for (const p of parts) {
        const mSnap = await db.collection('batches').doc(batch).collection('tests').doc(testId).collection('parts').doc(p).collection('marks').get();
-       const m = {};
+       if (version !== analysisVersion) return;
+       const m = Object.create(null);
        mSnap.forEach(d => { m[d.id] = d.data(); });
        allMarks[p] = m;
     }
 
     renderAnalysisUI();
   } catch(e) {
-    renderMarkup(document.getElementById('analysis-content'), `<div class="card"><p class="text-error">${e.message}</p></div>`);
+    if (version !== analysisVersion || !document.getElementById('analysis-content')) return;
+    renderMarkup(document.getElementById('analysis-content'), `<div class="card"><p class="text-error">${display(e.message)}</p></div>`);
   }
 }
 
@@ -128,9 +137,9 @@ function renderAnalysisUI() {
 
   renderMarkup(el, `
     <div class="card mb-4">
-      <h3 style="margin-bottom:0.5rem;">${testDoc.name}</h3>
+      <h3 style="margin-bottom:0.5rem;">${display(testDoc.name)}</h3>
       <div style="font-size:var(--fs-sm);color:var(--neutral-400);display:flex;gap:1rem;flex-wrap:wrap;">
-         <span><strong>Type:</strong> ${testDoc.typeId}</span>
+         <span><strong>Type:</strong> ${display(testDoc.typeId)}</span>
          <span><strong>Batch:</strong> ${store.get('selectedBatch')}</span>
          <span><strong>Created:</strong> ${formatDate(testDoc.createdAt)}</span>
          <span><strong>Status:</strong> ${testDoc.status === 'confirmed' ? '<span class="badge badge-success">Confirmed</span>' : '<span class="badge badge-warning">Unconfirmed Scoring</span>'}</span>
@@ -138,6 +147,7 @@ function renderAnalysisUI() {
       </div>
     </div>
     
+    ${hasScoring(testDoc) ? renderTotals() : ''}
     <div class="card mb-4">
       <h4 style="margin-bottom:1rem;">📊 Question-Level Averages (Enabled Parts)</h4>
       <p style="font-size:var(--fs-xs);color:var(--neutral-400);margin-bottom:1rem;">
@@ -153,7 +163,7 @@ function renderAnalysisUI() {
                   <th>Avg %</th>
                   <th>Scored</th>
                   <th>Absent</th>
-                  <th>Pending/Missing</th>
+                  <th>Pending / Not selected</th>
                </tr>
             </thead>
             <tbody>
@@ -188,8 +198,29 @@ function buildStatRow(label, max, st) {
   </tr>`;
 }
 
+function renderTotals() {
+  const rows = roster.map(student => {
+    const fields = Object.fromEntries(Object.keys(testDoc.parts).map(id =>
+      [id,allMarks[id]?.[student.uid]?.fields]));
+    if (!Object.values(fields).some(Boolean)) return '';
+    const result = calculateScore(testDoc.parts,fields);
+    return `<tr><td>${display(student.registrationNo)}</td><td>${display(student.fullName)}</td>
+      <td style="white-space:normal">${display(result.lines.join(' · '))}</td>
+      <td><strong>${scoreText(result)}</strong></td></tr>`;
+  }).join('');
+  return `<div class="card mb-4"><h4>${testDoc.locked ? 'Published results' : 'Draft results'}</h4>
+    <div class="table-container"><table class="data-table">
+    <thead><tr><th>Index</th><th>Student</th><th>Mark breakdown</th><th>Final</th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="4">No marks yet</td></tr>'}</tbody></table></div></div>`;
+}
+
 function renderScoringConfigUI() {
-  if (testDoc.engine === 3) return '<p>Only question marks are available for this paper. Overall weighting and rankings are pending.</p>';
+  if (hasScoring(testDoc)) {
+    const both = testDoc.parts.mcq && (testDoc.parts.se || testDoc.parts.essay);
+    return both ? '<p>Paper I and Paper II contribute 50% each. Written marks use the combined maximum of the selected questions.</p>' :
+      '<p>This paper is scaled to 100% using the maximum of its selected questions.</p>';
+  }
+  if (testDoc.engine === 3) return '<p>This earlier exam keeps its original question marks. Create a new exam to use weighted percentages.</p>';
   if (testDoc.status === 'confirmed') {
       return `
         <div class="alert alert-success" style="font-size:var(--fs-sm);">

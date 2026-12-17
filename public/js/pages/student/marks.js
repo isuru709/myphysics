@@ -1,3 +1,4 @@
+import { fullPaper, hasScoring } from '../../services/scoring.js';
 import { renderMarkup } from '../../services/render.js';
 import { published, myResult, display } from '../../services/results.js';
 // ================================================
@@ -44,7 +45,7 @@ export async function renderStudentMarks(container) {
       const allSnap = await published(db.collection('batches').doc(batch)).get();
       const unlocked = allSnap.docs
         .map(d => ({ ...d.data(), id: d.id, ref: d.ref }))
-        .filter(t => category === 'all' || (t.category || t.typeId) === category)
+        .filter(t => category === 'all' || (category === 'full_paper' && fullPaper(t)) || (t.category || t.typeId) === category)
         .sort((a, b) => {
           const ta = a.createdAt?.toMillis ? a.createdAt.toMillis() : 0;
           const tb = b.createdAt?.toMillis ? b.createdAt.toMillis() : 0;
@@ -60,7 +61,7 @@ export async function renderStudentMarks(container) {
       let rows = [];
       for (const test of unlocked) {
         const result = await myResult(test, profile.uid);
-        rows.push({name:display(test.name),marks:result.score,detail:display(result.detail)});
+        rows.push({name:display(test.name),marks:result.score,percentage:hasScoring(test),detail:display(result.detail)});
       }
       if (request !== version) return;
       renderMarkup(el, `
@@ -73,14 +74,15 @@ export async function renderStudentMarks(container) {
                 <td>${i + 1}</td>
                 <td>${r.name}</td>
                 <td style="font-weight:700;color:${r.marks !== null ? 'var(--accent-400)' : 'var(--neutral-500)'};">
-                  ${r.marks !== null ? r.marks : (r.detail || '—')}
+                  ${r.marks !== null ? (r.percentage ? r.marks.toFixed(2) + '%' : r.marks) : (r.detail || '—')}
+                  ${r.marks !== null && r.detail ? '<div style="font-size:var(--fs-xs);font-weight:400;white-space:normal;">' + r.detail + '</div>' : ''}
                 </td>
               </tr>
             `).join('')}
           </tbody>
         </table>
       </div>
-      ${category !== 'all' && rows.some(r => r.marks !== null) ? `
+      ${category !== 'all' && new Set(rows.filter(r => r.marks !== null).map(r => r.percentage)).size === 1 && rows.some(r => r.marks !== null) ? `
         <div class="card mt-4" style="display:flex;gap:2rem;justify-content:center;">
           <div style="text-align:center;">
             <div style="font-size:var(--fs-xs);color:var(--neutral-500);">Average</div>

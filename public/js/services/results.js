@@ -1,3 +1,4 @@
+import { calculateScore, hasScoring } from './scoring.js';
 export const published = batch => batch.collection('tests').where('locked', '==', true);
 export function canImport(role, permission, test) {
   if (test?.parts && (test.locked || test.reviewToken)) return false;
@@ -15,12 +16,14 @@ export async function myResult(test, uid) {
     return { score: Number.isFinite(score) ? score : null, detail: '' };
   }
   const lines = [];
+  const records = {};
   for (const key of ['mcq','se','essay']) {
     const part = test.parts[key];
     if (!part || part.enabled === false) continue;
     const doc = await test.ref.collection('parts').doc(key).collection('marks').doc(uid).get();
     if (!doc.exists) continue;
     const fields = doc.data().fields || {};
+    records[key] = fields;
     const values = Object.keys(part.fields || {}).map(question => {
       const cell = fields[question];
       const value = cell?.status === 'absent' ? 'AB' :
@@ -28,6 +31,11 @@ export async function myResult(test, uid) {
       return (question === 'mcq_marks' ? 'MCQ' : question) + ' ' + value;
     });
     if (values.length) lines.push(values.join(' · '));
+  }
+  if (hasScoring(test) && lines.length) {
+    const result = calculateScore(test.parts,records);
+    const summary = result.score === null ? [result.state, ...result.lines] : result.lines;
+    return {score:result.score, detail:[...summary,...lines.filter(line => !line.startsWith('MCQ '))].join(' · ')};
   }
   return { score: null, detail: lines.join(' / ') };
 }

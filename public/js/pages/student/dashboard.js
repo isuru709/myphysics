@@ -1,3 +1,4 @@
+import { hasScoring } from '../../services/scoring.js';
 import { renderMarkup } from '../../services/render.js';
 import { secureURL } from '../../services/access.js';
 import { published, myResult, display } from '../../services/results.js';
@@ -97,7 +98,7 @@ export async function renderStudentDashboard(container) {
       const test = {...doc.data(), ref:doc.ref};
       const result = await myResult(test, profile.uid);
       if (result.score !== null || result.detail) {
-        recentMarks.push({testName:display(test.name), marks:result.score ?? 'See My Marks'});
+        recentMarks.push({testName:display(test.name), marks:result.score === null ? 'See My Marks' : hasScoring(test) ? result.score.toFixed(2) + '%' : result.score});
       }
     }
     document.getElementById('s-tests').textContent = recentMarks.length;
