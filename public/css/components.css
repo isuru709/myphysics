@@ -145,6 +145,34 @@
     color: var(--neutral-500);
 }
 
+.password-field {
+    position: relative;
+}
+
+.password-field .form-input {
+    width: 100%;
+    padding-right: 3rem;
+}
+
+.password-toggle {
+    position: absolute;
+    top: 50%;
+    right: 0.75rem;
+    transform: translateY(-50%);
+    padding: 0.25rem;
+    color: var(--neutral-300);
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+    line-height: 1;
+}
+
+.password-toggle:focus-visible {
+    outline: 2px solid var(--accent-400);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+}
+
 .form-textarea {
     min-height: 100px;
     resize: vertical;

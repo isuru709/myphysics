@@ -5,7 +5,7 @@ import { renderMarkup } from '../services/render.js';
 import { registerStudent } from '../auth.js';
 import { db } from '../firebase-config.js';
 import { router } from '../router.js';
-import { showToast, formatFileSize } from '../utils.js';
+import { bindPasswordVisibility, showToast, formatFileSize } from '../utils.js';
 
 export async function renderRegisterPage(container) {
   let batchOptions = '<option value="">Select Year</option>';
@@ -39,12 +39,18 @@ export async function renderRegisterPage(container) {
           <div class="form-row mb-4">
             <div class="form-group">
               <label class="form-label">Password *</label>
-              <input type="password" class="form-input" id="reg-password" placeholder="Min 6 characters" required minlength="6" />
+              <div class="password-field">
+                <input type="password" class="form-input" id="reg-password" placeholder="Min 6 characters" required minlength="6" />
+                <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">👁</button>
+              </div>
               <div class="password-strength" id="pw-strength"></div>
             </div>
             <div class="form-group">
               <label class="form-label">Confirm Password *</label>
-              <input type="password" class="form-input" id="reg-confirm" placeholder="Re-enter password" required />
+              <div class="password-field">
+                <input type="password" class="form-input" id="reg-confirm" placeholder="Re-enter password" required />
+                <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">👁</button>
+              </div>
             </div>
           </div>
           <div class="form-row mb-4">
@@ -117,6 +123,8 @@ export async function renderRegisterPage(container) {
       </div>
     </div>
   `);
+
+  bindPasswordVisibility(container);
 
   // Form submit
   document.getElementById('register-form').addEventListener('submit', async (e) => {

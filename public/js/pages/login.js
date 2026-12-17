@@ -4,7 +4,7 @@
 import { login, sendPasswordReset } from '../auth.js';
 import { router } from '../router.js';
 import { store } from '../store.js';
-import { showToast } from '../utils.js';
+import { bindPasswordVisibility, showToast } from '../utils.js';
 
 export function renderLoginPage(container) {
     container.innerHTML = `
@@ -22,7 +22,10 @@ export function renderLoginPage(container) {
           </div>
           <div class="form-group mb-4">
             <label class="form-label">Password</label>
-            <input type="password" class="form-input" id="login-password" placeholder="Enter your password" required autocomplete="current-password" />
+            <div class="password-field">
+              <input type="password" class="form-input" id="login-password" placeholder="Enter your password" required autocomplete="current-password" />
+              <button type="button" class="password-toggle" aria-label="Show password" aria-pressed="false">👁</button>
+            </div>
           </div>
           <div style="text-align:right;margin-bottom:1.5rem;">
             <a href="#" id="forgot-password-link" style="font-size:var(--fs-sm);color:var(--accent-400);font-weight:500;text-decoration:none;">Forgot password?</a>
@@ -38,6 +41,8 @@ export function renderLoginPage(container) {
     </div>
     <div id="forgot-password-modal"></div>
   `;
+
+    bindPasswordVisibility(container);
 
     // ── Login Form ──
     const form = document.getElementById('login-form');
