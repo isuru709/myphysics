@@ -169,7 +169,7 @@ function renderAnalysisUI() {
     </div>
   `);
   
-  if (testDoc.status !== 'confirmed') {
+  if (testDoc.engine !== 3 && testDoc.status !== 'confirmed') {
      document.getElementById('btn-confirm-scoring').onclick = confirmScoring;
   }
 }
@@ -189,6 +189,7 @@ function buildStatRow(label, max, st) {
 }
 
 function renderScoringConfigUI() {
+  if (testDoc.engine === 3) return '<p>Only question marks are available for this paper. Overall weighting and rankings are pending.</p>';
   if (testDoc.status === 'confirmed') {
       return `
         <div class="alert alert-success" style="font-size:var(--fs-sm);">

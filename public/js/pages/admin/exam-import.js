@@ -1,3 +1,4 @@
+import { combine, gradeSheet, answerHeaders, validatePart } from '../../services/physics.js';
 import { renderMarkup } from '../../services/render.js';
 import { approvedStudents } from '../../services/roster.js';
 import { canImport } from '../../services/results.js';
@@ -56,7 +57,7 @@ export async function renderExamImport(container, params) {
 
 function renderImportUI() {
   const el = document.getElementById('import-content');
-  const parts = Object.keys(testDoc.parts || {});
+  const parts = ['mcq','se','essay'].filter(key => testDoc.parts?.[key]);
   
   if (parts.length === 0) {
     el.innerHTML = `<div class="card"><p>This test does not have Stage 2 explicit parts.</p></div>`;
@@ -116,7 +117,7 @@ function renderWorkspaceContent() {
   const partConfig = testDoc.parts[currentPartId];
   
   renderMarkup(ws, `
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.5rem;">
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:1.5rem;">
       <div class="card">
          <h4 style="margin-bottom:1rem;">📥 Import via Spreadsheet</h4>
          <p style="font-size:var(--fs-sm);color:var(--neutral-400);margin-bottom:1rem;">
@@ -126,6 +127,22 @@ function renderWorkspaceContent() {
             <button class="btn btn-secondary btn-sm" id="btn-download-tpl">Download Template (XLSX)</button>
             <button class="btn btn-secondary btn-sm" id="btn-download-csv">Download Template (CSV)</button>
          </div>
+         <p class="mb-4">Blank cells keep saved marks. Zero counts as an attempt. Use AB across the whole section for absence.</p>
+         ${testDoc.engine === 3 && currentPartId === 'essay' ?
+           '<p class="mb-4">Choose ' + partConfig.selectionCount + ' essays. For Q9 or Q10 use ' +
+           (partConfig.mode === 'both' ? 'both A and B' : 'A or B') +
+           '. Use Edit → Pending to clear a saved mark before switching questions.</p>' : ''}
+         ${testDoc.engine === 3 && currentPartId === 'mcq' ? `
+          <details class="mb-4">
+            <summary>Optional MCQ automatic marking</summary>
+            <p>${partConfig.count} questions · choices 1–${partConfig.choices} · maximum ${partConfig.fields.mcq_marks.max}</p>
+            <button id="answer-template" class="btn btn-secondary btn-sm">Download answers CSV</button>
+            <p>Use MCQ1, MCQ2, … in order. Enter AB in MCQ1 for absence. Blanks earn zero within an attempted row. An entirely blank row keeps the old total. Enter a dash for an unanswered question to record an attempt.</p>
+            <label>Answer key, separated by commas or spaces
+              <textarea class="form-input" id="answer-key" autocomplete="off" spellcheck="false"></textarea>
+            </label>
+            <p>Drop the completed answer file below. Only the total is saved. Each correct answer has equal weight. Keep your original file and key.</p>
+          </details>` : ''}
          <div class="file-dropzone" id="import-dropzone">
             <div class="file-dropzone-icon">📊</div>
             <div class="file-dropzone-text">Drop your XLSX/CSV file here or click to browse</div>
@@ -180,6 +197,14 @@ function renderWorkspaceContent() {
   document.getElementById('btn-download-tpl').onclick = () => downloadTemplate(false);
   document.getElementById('btn-download-csv').onclick = () => downloadTemplate(true);
   
+  const keyInput = document.getElementById('answer-key');
+  if (keyInput) {
+    document.getElementById('answer-template').onclick = () => {
+      try { downloadCsv(templateRows(answerHeaders(partConfig), roster), 'mcq_answers'); }
+      catch (error) { showToast(error.message,'error'); }
+    };
+    keyInput.oninput = invalidatePreview;
+  }
   const dropzone = document.getElementById('import-dropzone');
   const fileInput = document.getElementById('import-file');
   dropzone.onclick = () => fileInput.click();
@@ -189,7 +214,7 @@ function renderWorkspaceContent() {
   fileInput.onchange = (e) => parseFile(e.target.files[0]);
   
   document.getElementById('close-preview').onclick = () => {
-     document.getElementById('preview-section').style.display = 'none';
+     invalidatePreview();
      fileInput.value = '';
   };
   
@@ -217,6 +242,13 @@ let currentPreviewData = null;
 let readVersion = 0;
 let saving = false;
 
+function invalidatePreview() {
+  readVersion++;
+  currentPreviewData = null;
+  document.getElementById('btn-confirm-import').disabled = true;
+  document.getElementById('preview-section').style.display = 'none';
+}
+
 async function parseFile(file) {
   if (!file || saving) return;
   const version = ++readVersion;
@@ -237,6 +269,10 @@ async function parseFile(file) {
         raw = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' });
       }
 
+      const keyInput = document.getElementById('answer-key');
+      if (keyInput && raw[0]?.some(h => /^MCQ[0-9]+$/.test(String(h).trim()))) {
+        raw = gradeSheet(raw, testDoc.parts.mcq, keyInput.value);
+      }
       const headersRow = raw[0] || [];
       const dataRows = raw.slice(1);
       
@@ -321,6 +357,11 @@ async function parseFile(file) {
              }
          });
          
+         if (testDoc.engine === 3 && student && !sErrors.length) {
+           const merged = combine(existingMarks[currentPartId][student.uid]?.fields, newFields);
+           try { validatePart(currentPartId, partConfig, merged); }
+           catch (error) { sErrors.push(error.message); }
+         }
          if (sErrors.length > 0) {
              rowErrors.push(`Row ${rowNum}: ${sErrors.join(' | ')}`);
          }
@@ -419,62 +460,15 @@ document.addEventListener('click', async (e) => {
       let savedCount = 0;
       try {
           const batch = store.get('selectedBatch');
-          // Each chunk commits independently.
-          // The instructor rule checks the target student and both linked writes.
-          const batchSize = 1;
-
-          
-          for (let i = 0; i < rows.length; i += batchSize) {
+          for (const row of rows) {
               if (!btn.isConnected || preview !== currentPreviewData || batch !== store.get('selectedBatch')) {
                 throw new Error('The active exam, batch or page changed.');
               }
-              const chunk = rows.slice(i, i + batchSize);
-              const writeBatch = db.batch();
-              
-              chunk.forEach(d => {
-                  const sUid = d.student.uid;
-                  const ref = db.collection('batches').doc(batch).collection('tests').doc(testId)
-                              .collection('parts').doc(partId).collection('marks').doc(sUid);
-                  
-                  const existing = previous[sUid] || { fields: {} };
-                  const mergedFields = { ...existing.fields };
-                  
-                  let hasChanges = false;
-                  
-                  Object.keys(d.newFields).forEach(h => {
-                      const nf = d.newFields[h];
-                      if (nf.status !== 'preserve') {
-                          mergedFields[h] = { status: nf.status, mark: nf.mark };
-                          hasChanges = true;
-                      }
-                  });
-                  
-                  if (hasChanges) {
-                      const histRef = db.collection('batches').doc(batch).collection('tests').doc(testId).collection('history').doc();
-                      writeBatch.set(ref, {
-                         historyId: histRef.id,
-                         studentId: d.student.registrationNo,
-                         studentName: d.student.fullName,
-                         fields: mergedFields,
-                         updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-                      });
-                      
-                      // Add history record
-                      writeBatch.set(histRef, {
-                          timestamp: firebase.firestore.FieldValue.serverTimestamp(),
-                          actorUid: store.get('user').uid,
-                          action: 'import',
-                          studentUid: sUid,
-                          partId,
-                          changes: mergedFields
-                      });
-                  }
-              });
-              
-              await writeBatch.commit();
-              savedCount += chunk.length;
+              await saveRow(batch, testId, partId, row.student, previous[row.student.uid],
+                combine(previous[row.student.uid]?.fields, row.newFields), 'import');
+              savedCount++;
           }
-          
+
           if (!btn.isConnected || currentPreviewData !== preview) return;
           showToast(`Imported ${savedCount} rows successfully!`, 'success');
           document.getElementById('preview-section').style.display = 'none';
@@ -483,21 +477,41 @@ document.addEventListener('click', async (e) => {
           await loadPartWorkspace(); // reload existing marks
       } catch (err) {
           showToast('Saved ' + savedCount + ' rows before the import stopped. Refresh before retrying. ' + err.message, 'error');
-          btn.disabled = false;
-          btn.textContent = 'Commit Import';
+          currentPreviewData = null;
+          btn.textContent = 'Refresh before retrying';
       } finally {
           saving = false;
       }
   }
 });
 
+// Never replace a correction made after this teacher loaded the preview.
+async function saveRow(batch, testId, partId, student, previous, fields, action) {
+  const exam = db.collection('batches').doc(batch).collection('tests').doc(testId);
+  const ref = exam.collection('parts').doc(partId).collection('marks').doc(student.uid);
+  const history = exam.collection('history').doc();
+  const actorUid = store.get('user').uid;
+  const stamp = firebase.firestore.FieldValue.serverTimestamp();
+  await db.runTransaction(async tx => {
+    const current = await tx.get(ref);
+    if (current.exists !== !!previous || current.data()?.historyId !== previous?.historyId) {
+      throw new Error('Marks changed since loading. Refresh and check the new values.');
+    }
+    tx.set(ref, {historyId:history.id, studentId:student.registrationNo,
+      studentName:student.fullName, fields, updatedAt:stamp});
+    tx.set(history, {timestamp:stamp, actorUid, action, studentUid:student.uid, partId, changes:fields});
+  });
+}
+
 function showEditModal(studentUid) {
+  if (saving) return;
   const page = document.getElementById('part-workspace');
   const editing = { batch: store.get('selectedBatch'), test: testDoc, part: currentPartId };
   const s = roster.find(x => x.uid === studentUid);
   if(!s) return;
   const partConfig = testDoc.parts[currentPartId];
-  const r = existingMarks[currentPartId][studentUid] || { fields: {} };
+  const original = existingMarks[currentPartId][studentUid];
+  const r = original || { fields: {} };
   
   const formHtml = Object.keys(partConfig.fields).map(f => {
       const v = r.fields[f];
@@ -589,31 +603,15 @@ function showEditModal(studentUid) {
          return;
       }
       
+      saving = true;
       try {
-          const batch = store.get('selectedBatch');
-          const writeBatch = db.batch();
-          const ref = db.collection('batches').doc(batch).collection('tests').doc(testDoc.id)
-                      .collection('parts').doc(currentPartId).collection('marks').doc(studentUid);
-          
-          const histRef = db.collection('batches').doc(batch).collection('tests').doc(testDoc.id).collection('history').doc();
-          writeBatch.set(ref, {
-             historyId: histRef.id,
-             studentId: s.registrationNo,
-             studentName: s.fullName,
-             fields: newFields,
-             updatedAt: firebase.firestore.FieldValue.serverTimestamp()
-          });
-          
-          writeBatch.set(histRef, {
-              timestamp: firebase.firestore.FieldValue.serverTimestamp(),
-              actorUid: store.get('user').uid,
-              action: 'manual_correction',
-              studentUid: studentUid,
-              partId: currentPartId,
-              changes: newFields
-          });
-          
-          await writeBatch.commit();
+          if (testDoc.engine === 3) validatePart(currentPartId, partConfig, newFields);
+          await saveRow(editing.batch, testDoc.id, currentPartId, s, original,
+            newFields, 'manual_correction');
+          if (!page.isConnected || testDoc !== editing.test || currentPartId !== editing.part) {
+            mc.remove();
+            return;
+          }
           showToast('Correction saved', 'success');
           mc.remove();
           await loadPartWorkspace();
@@ -621,7 +619,7 @@ function showEditModal(studentUid) {
           showToast(err.message, 'error');
           btn.disabled = false;
           btn.textContent = 'Save Correction';
-      }
+      } finally { saving = false; }
   };
 }
 

@@ -1,3 +1,5 @@
+import { validatePlan } from '../../services/physics.js';
+import { publishPhysics } from '../../services/publish.js';
 import { renderMarkup } from '../../services/render.js';
 import { approvedStudents } from '../../services/roster.js';
 import { canImport, rankingRows, display } from '../../services/results.js';
@@ -92,7 +94,7 @@ export async function renderAdminTests(container) {
             ${t.locked ? '<span class="badge badge-success">✅ Published</span>' : '<span class="badge badge-error">🔒 Hidden</span>'}
           </h4>
           <p style="font-size:var(--fs-xs);color:var(--neutral-500);margin-top:4px;">
-            Created ${formatDate(t.createdAt)} · ${t.marksCount || 0} marks entered
+            Created ${formatDate(t.createdAt)} · ${t.engine === 3 && !t.locked ? (t.reviewToken ? 'Checking results · retry Publish to resume' : 'Draft') : (t.marksCount || 0) + ' marks entered'}
           </p>
         </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -117,6 +119,13 @@ export async function renderAdminTests(container) {
           b.title = 'Only hidden multipart exams are editable by instructors.';
         }
       });
+    }
+    for (const b of el.querySelectorAll('.download-template,.upload-marks')) {
+      const exam = tests.find(t => t.id === b.dataset.id);
+      if (exam?.parts && (exam.locked || exam.reviewToken)) {
+        b.disabled = true;
+        b.title = 'Hide results before editing. Retry Publish if a review was interrupted.';
+      }
     }
     // Download template
     el.querySelectorAll('.download-template').forEach(btn => {
@@ -152,6 +161,12 @@ export async function renderAdminTests(container) {
         btn.disabled = true;
         try {
           const ref = db.collection('batches').doc(batch).collection('tests').doc(test.id);
+          if (!locked && test.engine === 3) {
+            await publishPhysics(db, ref);
+            showToast('Results checked and published', 'success');
+            await loadTests();
+            return;
+          }
           const board = ref.collection('rankings').doc('published');
           const tx = db.batch();
           if (!locked && !test.parts && btn.parentElement.querySelector('.include-ranks')?.checked) {
@@ -166,8 +181,9 @@ export async function renderAdminTests(container) {
           await tx.commit();
           showToast(locked ? 'Results hidden' : 'Results published', 'success');
           await loadTests();
-        } catch {
-          showToast('Could not update publication. Refresh and try again.', 'error');
+        } catch (err) {
+          showToast(err.message || 'Could not update publication. Refresh and try again.', 'error', 8500);
+          await loadTests();
         } finally { btn.disabled = false; }
       });
     });
@@ -418,6 +434,7 @@ export async function renderAdminTests(container) {
     const mc = document.getElementById('test-modal-container');
     const activeCategories = CATEGORIES.filter(c => c.active);
     
+    if (!activeCategories.length) return showToast('Create or activate an exam type first.', 'warning');
     renderMarkup(mc, `
       <div class="modal-overlay" id="create-test-overlay">
         <div class="modal" style="max-width: 600px;">
@@ -439,13 +456,17 @@ export async function renderAdminTests(container) {
             
             <h4 style="margin-top: 1.5rem; margin-bottom: 0.5rem; border-bottom: 1px solid var(--neutral-800); padding-bottom: 0.5rem;">Exam Parts</h4>
             
+            <button type="button" class="btn btn-secondary mb-4" id="physics-preset">Use A/L Physics preset</button>
+            <p class="mb-4">The preset fills all sections. Edit the maxima to match your marking scheme. For a shorter test, disable sections or clear unused question maxima.</p>
             <!-- MCQ -->
             <div style="margin-bottom: 1rem;">
               <label style="display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:0.5rem;">
                 <input type="checkbox" id="has-mcq" /> Multiple Choice (MCQ)
               </label>
               <div id="mcq-config" style="display:none; padding-left:1.5rem; gap:1rem; align-items:center;">
-                <input type="number" id="mcq-max" class="form-input" placeholder="Max Marks (e.g. 50)" step="0.1" style="width:150px;" />
+                <label>Questions<input type="number" class="form-input" id="mcq-count" min="1" max="200" value="50" /></label>
+                <label>Choices<input type="number" class="form-input" id="mcq-choices" min="2" max="9" value="5" /></label>
+                <label>Total marks<input type="number" id="mcq-max" value="50" class="form-input" placeholder="Max Marks (e.g. 50)" step="0.1" style="width:100%;" /></label>
               </div>
             </div>
 
@@ -454,7 +475,7 @@ export async function renderAdminTests(container) {
               <label style="display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:0.5rem;">
                 <input type="checkbox" id="has-se" /> Structured Essay
               </label>
-              <div id="se-config" style="display:none; padding-left:1.5rem; display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;">
+              <div id="se-config" style="display:none; padding-left:1.5rem; grid-template-columns:1fr 1fr; gap:0.5rem;">
                 <input type="number" id="se-q1" class="form-input" placeholder="Q1 Max Marks" step="0.1" />
                 <input type="number" id="se-q2" class="form-input" placeholder="Q2 Max Marks" step="0.1" />
                 <input type="number" id="se-q3" class="form-input" placeholder="Q3 Max Marks" step="0.1" />
@@ -468,9 +489,16 @@ export async function renderAdminTests(container) {
                 <input type="checkbox" id="has-essay" /> Essay
               </label>
               <div id="essay-config" style="display:none; padding-left:1.5rem;">
+                <label>When Q9 or Q10 is chosen
+                  <select id="essay-mode" class="form-select">
+                    <option value="either">Require A or B</option>
+                    <option value="both">Require both A and B</option>
+                  </select>
+                  <small>For both, split the question maximum between A and B.</small>
+                </label>
                 <div style="margin-bottom:0.5rem;">
-                  <label class="form-label" style="font-size:0.8rem;">Questions to select (optional):</label>
-                  <input type="number" id="essay-select" class="form-input" placeholder="e.g. 2" step="1" style="width:120px;" />
+                  <label class="form-label" style="font-size:0.8rem;">Essays required (Q9 and Q10 each count once)</label>
+                  <input type="number" id="essay-select" value="4" class="form-input" placeholder="e.g. 2" step="1" style="width:120px;" />
                 </div>
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.5rem;">
                   <input type="number" id="essay-q5" class="form-input" placeholder="Q5 Max Marks" step="0.1" />
@@ -498,6 +526,24 @@ export async function renderAdminTests(container) {
     document.getElementById('cancel-create').onclick = closeModal;
     document.getElementById('create-test-overlay').onclick = (e) => { if (e.target === e.currentTarget) closeModal(); };
 
+    for (const input of mc.querySelectorAll('#se-config input, #essay-config input:not(#essay-select)')) {
+      const label = document.createElement('label');
+      label.textContent = input.placeholder;
+      input.before(label);
+      label.append(input);
+    }
+    document.getElementById('physics-preset').onclick = () => {
+      for (const part of ['mcq','se','essay']) {
+        const toggle = document.getElementById('has-' + part);
+        toggle.checked = true;
+        toggle.dispatchEvent(new Event('change'));
+      }
+      for (const [id,value] of Object.entries({'mcq-count':50,'mcq-choices':5,'mcq-max':50,'essay-select':4,'essay-mode':'either'})) {
+        document.getElementById(id).value = value;
+      }
+      mc.querySelectorAll('#se-config input').forEach(el => el.value = 20);
+      mc.querySelectorAll('#essay-config input:not(#essay-select)').forEach(el => el.value = 25);
+    };
     // Toggle parts config
     document.getElementById('has-mcq').onchange = (e) => {
       document.getElementById('mcq-config').style.display = e.target.checked ? 'flex' : 'none';
@@ -525,17 +571,18 @@ export async function renderAdminTests(container) {
 
       const parts = {};
       const getNum = (id) => {
-        const val = document.getElementById(id).value;
-        if (!val) return null;
-        const num = parseFloat(val);
-        return (isNaN(num) || num <= 0) ? null : num;
+        const input = document.getElementById(id);
+        if (!input.value && !input.validity.badInput) return null;
+        const num = input.valueAsNumber;
+        if (!Number.isFinite(num) || num <= 0) throw new Error('Use a positive number for ' + id);
+        return num;
       };
 
       try {
         if (hasMcq) {
           const m = getNum('mcq-max');
           if (!m) throw new Error('MCQ marks must be a positive number.');
-          parts.mcq = { enabled: true, fields: { mcq_marks: { max: m, compulsory: true } } };
+          parts.mcq = { enabled: true, count:getNum('mcq-count'), choices:getNum('mcq-choices'), fields: { mcq_marks: { max: m, compulsory: true } } };
         }
         if (hasSe) {
           const q1 = getNum('se-q1'), q2 = getNum('se-q2'), q3 = getNum('se-q3'), q4 = getNum('se-q4');
@@ -548,9 +595,9 @@ export async function renderAdminTests(container) {
         }
         if (hasEssay) {
           const selStr = document.getElementById('essay-select').value;
-          const selectionCount = parseInt(selStr, 10) || 0;
+          const selectionCount = Number(selStr);
           
-          parts.essay = { enabled: true, selectionCount, fields: {} };
+          parts.essay = { enabled: true, selectionCount, mode:document.getElementById('essay-mode').value, fields: {} };
           const fmap = {
              'essay-q5': 'Q5', 'essay-q6': 'Q6', 'essay-q7': 'Q7', 'essay-q8': 'Q8',
              'essay-q9a': 'Q9_A', 'essay-q9b': 'Q9_B', 'essay-q10a': 'Q10_A', 'essay-q10b': 'Q10_B'
@@ -566,6 +613,7 @@ export async function renderAdminTests(container) {
           if (!hasAny) throw new Error('Essay must have at least one positive question max mark.');
         }
 
+        validatePlan(parts);
         const btn = document.getElementById('save-test');
         btn.disabled = true;
         btn.textContent = 'Creating...';
@@ -576,6 +624,7 @@ export async function renderAdminTests(container) {
           locked: false, 
           marksCount: 0,
           status: 'unconfirmed',
+          engine: 3,
           parts,
           createdAt: firebase.firestore.FieldValue.serverTimestamp(),
         });

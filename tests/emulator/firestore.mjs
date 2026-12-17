@@ -113,6 +113,11 @@ function pair(uid,exam,studentUid,id,actorUid=uid,mark=30,part='mcq',key='mcq_ma
     write(exam+'/history/'+id,{actorUid,studentUid,partId:part,changes:different?{}:fields,action:'import'},'timestamp')];
   return request(uid,':commit','POST',{writes});
 }
+await check('published admin blocked',pair('admin',live,'alice','pubAdmin'),403);
+await check('freeze review',put('admin',draft,{...plan,locked:false,reviewToken:'checking'}));
+await check('frozen instructor',pair('editor',draft,'alice','freezeTeacher'),403);
+await check('frozen admin',pair('admin',draft,'alice','freezeAdmin'),403);
+await check('release review',put('admin',draft,{...plan,locked:false,reviewToken:null}));
 await check('editor import',pair('editor',draft,'alice','first'));
 await check('editor correction',pair('editor',draft,'alice','second'));
 await check('standalone overwrite blocked',put('editor',draft+'/parts/mcq/marks/alice',{fields:{}}),403);

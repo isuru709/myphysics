@@ -165,7 +165,7 @@ service cloud.firestore {
         function markWrite(uid,part,data) {
           let p = profile();
           let test = exam();
-          return editor(p) && (p.role == 'admin' || (assigned(p) && test.locked == false))
+          return editor(p) && (p.role == 'admin' || assigned(p)) && test.locked == false && test.get('reviewToken',null) == null
             && part in test.parts
             && target(get(/databases/$(database)/documents/users/$(uid)).data)
             && data.keys().hasOnly(['studentId','studentName','fields','updatedAt','historyId'])
