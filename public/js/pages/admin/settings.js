@@ -1,4 +1,4 @@
-import { ExamService } from '../../services/exam-service.js';
+import { maintenance, changeMaintenance } from '../../services/maintenance.js';
 import { renderMarkup } from '../../services/render.js';
 // ================================================
 // Admin - Settings (Email & Password Change) - Physics LMS
@@ -6,18 +6,17 @@ import { renderMarkup } from '../../services/render.js';
 import { db } from '../../firebase-config.js';
 import { store } from '../../store.js';
 import { renderDashboardLayout, attachLayoutListeners } from '../../layout.js';
-import { showToast } from '../../utils.js';
+import { showToast, confirmDialog } from '../../utils.js';
 import { sendVerificationEmail } from '../../auth.js';
 
 export async function renderAdminSettings(container) {
   const user = store.get('user');
-  const profile = store.get('userProfile');
 
   renderMarkup(container, renderDashboardLayout('Settings', `
     <div class="page-header">
       <div>
         <h1>⚙️ Account Settings</h1>
-        <p class="page-header-subtitle">Manage your admin account credentials</p>
+        <p class="page-header-subtitle">Manage your account and site availability</p>
       </div>
     </div>
 
@@ -68,18 +67,12 @@ export async function renderAdminSettings(container) {
         <button class="btn btn-primary" id="save-password-btn">Update Password</button>
       </div>
 
-      <!-- System Operations -->
-      <div class="card" style="grid-column: 1 / -1;">
-        <h4 style="margin-bottom:1rem;">🛠️ System Operations (Stage 2)</h4>
-        <p style="font-size:var(--fs-sm);color:var(--neutral-400);margin-bottom:1rem;">
-          Migrate legacy tests to the new dynamic Exam Types system. This will preserve historical totals-only records.
-        </p>
-        <div style="display:flex; gap:1rem;">
-           <button class="btn btn-secondary" id="migration-dry-run">🔍 Dry Run Migration</button>
-           <button class="btn btn-primary" id="migration-execute">🚀 Execute Migration</button>
-        </div>
-        <div id="migration-log" style="margin-top:1rem; font-family:monospace; font-size:12px; background:var(--neutral-800); padding:1rem; border-radius:4px; max-height:200px; overflow-y:auto; display:none;"></div>
-      </div>
+      <section class="card" style="grid-column:1/-1">
+        <h3>Maintenance mode</h3>
+        <p id="maintenance-status" role="status" style="font-weight:600;margin:1rem 0"></p>
+        <p style="margin-bottom:1rem">During maintenance, students and instructors in every batch see a maintenance notice. Registration pauses. Approved administrators keep access.</p>
+        <button type="button" class="btn btn-primary" style="min-height:44px;white-space:normal" id="maintenance-toggle" disabled>Checking availability…</button>
+      </section>
     </div>
   `));
   attachLayoutListeners();
@@ -175,115 +168,37 @@ export async function renderAdminSettings(container) {
     btn.textContent = 'Update Password';
   });
 
-  // Migration logic
-  const logEl = document.getElementById('migration-log');
-  function logMsg(msg) {
-     logEl.style.display = 'block';
-     renderMarkup(logEl, `<div>${new Date().toLocaleTimeString()} - ${msg}</div>`, true);
-     logEl.scrollTop = logEl.scrollHeight;
-  }
 
-  async function runMigration(isDryRun) {
-    logEl.innerHTML = '';
-    logMsg(`Starting ${isDryRun ? 'DRY RUN' : 'LIVE'} migration...`);
-    
+  const toggle = container.querySelector('#maintenance-toggle');
+  syncMaintenanceControls();
+  toggle.onclick = async () => {
+    if (toggle.disabled || maintenance === null) return;
+    const expected = maintenance;
+    toggle.dataset.saving = 'true';
+    syncMaintenanceControls();
     try {
-      const LEGACY_TYPES = {
-         'main': 'Main Tests',
-         'mock': 'Mock Tests',
-         'unit_paper': 'Unit Paper Tests',
-         'full_paper': 'Full Paper Tests'
-      };
-
-      // 1. Ensure canonical exam types exist
-      logMsg('Step 1: Discovering and mapping exam types...');
-      const typeMap = {};
-
-      const existingTypes = await ExamService.getAllExamTypes();
-
-      for (const [key, label] of Object.entries(LEGACY_TYPES)) {
-         let type = existingTypes.find(t => t.canonicalName === label.toLowerCase().trim() || t.canonicalName === key);
-         if (!type) {
-            logMsg(`Missing type '${label}'. ${isDryRun ? 'Would create' : 'Creating'}...`);
-            if (!isDryRun) {
-               const newId = await ExamService.createExamType(label);
-               typeMap[key] = newId;
-            } else {
-               typeMap[key] = 'dry_run_id_' + key;
-            }
-         } else {
-            typeMap[key] = type.id;
-         }
-      }
-
-      // 2. Scan all batches and tests
-      logMsg('Step 2: Scanning all legacy tests...');
-      const batchesSnap = await db.collection('batches').get();
-      let touchedRecords = [];
-      let counts = { total: 0, needsMigration: 0, migrated: 0 };
-
-      for (const batchDoc of batchesSnap.docs) {
-         const testsSnap = await db.collection('batches').doc(batchDoc.id).collection('tests').get();
-         for (const testDoc of testsSnap.docs) {
-            counts.total++;
-            const data = testDoc.data();
-            if (data.category && !data.typeId) {
-               counts.needsMigration++;
-               touchedRecords.push({
-                  path: `batches/${batchDoc.id}/tests/${testDoc.id}`,
-                  oldData: data,
-                  newTypeId: typeMap[data.category] || data.category
-               });
-            }
-         }
-      }
-
-      logMsg(`Found ${counts.total} total tests. ${counts.needsMigration} need migration.`);
-
-      if (counts.needsMigration > 0) {
-         // Generate JSON backup
-         logMsg('Generating JSON backup of touched records...');
-         const blob = new Blob([JSON.stringify(touchedRecords, null, 2)], { type: 'application/json' });
-         const url = URL.createObjectURL(blob);
-         const a = document.createElement('a');
-         a.href = url;
-         a.download = `myphysics_tests_migration_backup_${Date.now()}.json`;
-         a.click();
-         URL.revokeObjectURL(url);
-         
-         if (!isDryRun) {
-            logMsg('Step 3: Updating records...');
-            const batch = db.batch();
-            let opCount = 0;
-            for (const record of touchedRecords) {
-               const ref = db.doc(record.path);
-               // Update test to link to stable type ID and preserve legacy status explicitly
-               batch.update(ref, { 
-                   typeId: record.newTypeId,
-                   legacyTotalsOnly: true,
-                   status: 'unconfirmed' 
-               });
-               opCount++;
-               counts.migrated++;
-               if (opCount >= 400) {
-                  await batch.commit();
-                  opCount = 0;
-               }
-            }
-            if (opCount > 0) await batch.commit();
-            logMsg(`Successfully migrated ${counts.migrated} records.`);
-         } else {
-            logMsg(`Dry run complete. Would have migrated ${counts.needsMigration} records.`);
-         }
-      } else {
-         logMsg('No records need migration.');
-      }
-    } catch (err) {
-      logMsg('ERROR: ' + err.message);
+      const question = expected ? 'Reopen MyPhysics for all classes?' :
+        'Pause all classes now? Students and instructors may lose unsaved work.';
+      if (!await confirmDialog(question) || !toggle.isConnected) return;
+      const saved = await changeMaintenance(db, expected);
+      if (!saved) showToast('Another administrator changed the setting. Check the current status.', 'info');
+      else showToast(expected ? 'MyPhysics is open.' : 'Maintenance is on.', 'success');
+    } catch {
+      showToast('Could not update maintenance. Check your connection and admin access.', 'error');
+    } finally {
+      delete toggle.dataset.saving;
+      syncMaintenanceControls();
     }
-  }
-
-  document.getElementById('migration-dry-run').addEventListener('click', () => runMigration(true));
-  document.getElementById('migration-execute').addEventListener('click', () => runMigration(false));
+  };
 }
 
+export function syncMaintenanceControls() {
+  const button = document.getElementById('maintenance-toggle');
+  if (!button) return;
+  document.getElementById('maintenance-status').textContent = maintenance === null
+    ? 'Checking site status…' : maintenance ? 'On · Admin access only' : 'Off · Site open';
+  button.disabled = maintenance === null || !!button.dataset.saving;
+  button.className = maintenance === false ? 'btn btn-danger' : 'btn btn-primary';
+  button.textContent = maintenance === null ? 'Please wait…' :
+    maintenance ? 'Reopen site' : 'Turn on maintenance';
+}

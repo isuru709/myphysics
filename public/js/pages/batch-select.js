@@ -25,6 +25,7 @@ export async function renderBatchSelectPage(container) {
         <p style="color:var(--neutral-400);font-size:var(--fs-base);margin-bottom:0.5rem;">Logged in as <span class="badge badge-info">${roleLabel}</span></p>
         <p style="color:var(--neutral-500);font-size:var(--fs-sm);">Select an A/L Year batch to continue</p>
       </div>
+      ${isAdmin ? '<a class="btn btn-secondary" href="#/admin/settings">Account settings &amp; maintenance</a>' : ''}
       <button id="batch-exit" class="btn btn-secondary">Sign out</button>
       <div class="batch-cards" id="batch-cards">
         <div style="grid-column:1/-1;text-align:center;padding:2rem;">

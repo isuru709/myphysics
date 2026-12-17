@@ -1,4 +1,6 @@
-import { cacheReady } from './firebase-config.js';
+import { maintenance, monitorMaintenance } from './services/maintenance.js';
+import { renderMarkup } from './services/render.js';
+import { cacheReady, db } from './firebase-config.js';
 // ================================================
 // Main App Entry - Physics LMS
 // ================================================
@@ -28,7 +30,7 @@ import { renderAdminArticles } from './pages/admin/articles.js';
 import { renderAdminQA } from './pages/admin/qa.js';
 import { renderAdminContact } from './pages/admin/contact.js';
 import { renderAdminFlyers } from './pages/admin/flyers.js';
-import { renderAdminSettings } from './pages/admin/settings.js';
+import { renderAdminSettings, syncMaintenanceControls } from './pages/admin/settings.js';
 
 import { renderTeacherDashboard } from './pages/teacher/dashboard.js';
 import { renderTeacherStudents } from './pages/teacher/students.js';
@@ -124,8 +126,59 @@ router.addRoute('/student/doubts', (p) => renderPage(renderStudentDoubts, p));
 router.addRoute('/student/materials', (p) => renderPage(renderStudentMaterials, p));
 router.addRoute('/student/contact', (p) => renderPage(renderStudentContact, p));
 
+let ready = false;
+
+function showMaintenance() {
+    document.querySelectorAll('.modal-overlay').forEach(node => node.remove());
+    renderPage(page => {
+        const unavailable = maintenance === null;
+        renderMarkup(page, `
+          <main class="login-page">
+            <section class="login-card" role="status">
+              <div class="login-logo">⚛️</div>
+              <h1>${unavailable ? 'Unable to check site status' : 'MyPhysics is under maintenance'}</h1>
+              <p class="login-sub">${unavailable ? 'Check your connection and try again.' :
+                  'All classes are temporarily offline. This page will refresh when the site reopens.'}</p>
+              <button class="btn btn-primary btn-block btn-lg" id="maintenance-action">
+                ${unavailable ? 'Retry' : 'Administrator sign in'}
+              </button>
+            </section>
+          </main>`);
+        page.querySelector('#maintenance-action').onclick = () => {
+            if (unavailable) return location.reload();
+            renderPage(form => {
+                renderLoginPage(form);
+                form.querySelector('h1').textContent = 'Administrator sign in';
+                form.querySelector('.login-sub').textContent = 'Only approved administrators can enter during maintenance.';
+                form.querySelector('a[href="#/register"]')?.closest('p')?.remove();
+                const back = document.createElement('button');
+                back.className = 'btn btn-secondary btn-block';
+                back.textContent = 'Back';
+                back.onclick = showMaintenance;
+                form.querySelector('.login-card').append(back);
+            });
+        };
+    });
+}
+
+function restricted() {
+    return maintenance === null || (maintenance && store.get('role') !== 'admin');
+}
+
+function siteChanged(value, previous) {
+    if (!ready) return;
+    if (restricted()) showMaintenance();
+    else if (previous === null || store.get('role') !== 'admin') location.reload();
+    else syncMaintenanceControls();
+}
+
 // Route guards
 router.beforeEach = (path) => {
+    if (!ready) return false;
+    if (restricted()) {
+        showMaintenance();
+        return false;
+    }
     const role = store.get('role');
     const user = store.get('user');
     const batch = store.get('selectedBatch');
@@ -175,6 +228,7 @@ router.beforeEach = (path) => {
         return true;
     }
 
+    if (role === 'admin' && path === '/admin/settings') return true;
     // Batch selection required for admin/sub-teacher
     if ((role === 'admin' || role === 'sub-teacher' || role === 'instructor') && !batch && path !== '/batch-select') {
         router.navigate('/batch-select');
@@ -230,10 +284,14 @@ async function init() {
     }
 
     await cacheReady;
-    await initAuthListener();
+    await monitorMaintenance(db, siteChanged);
+    if (maintenance !== null) await initAuthListener();
+    ready = true;
 
     const loadingScreen = document.getElementById('loading-screen');
     if (loadingScreen) loadingScreen.classList.add('hidden');
+
+    if (restricted()) return showMaintenance();
 
     // Resolve initial route
     const role = store.get('role');
@@ -259,7 +317,7 @@ async function init() {
         router.navigate('/pending');
     } else if (role === 'unverified') {
         router.navigate('/verify-email');
-    } else if ((role === 'admin' || role === 'sub-teacher' || role === 'instructor') && !store.get('selectedBatch')) {
+    } else if ((role === 'admin' || role === 'sub-teacher' || role === 'instructor') && !store.get('selectedBatch') && !(role === 'admin' && path === '/admin/settings')) {
         router.navigate('/batch-select');
     } else {
         if (!hash || hash === '/' || hash === '/login') {

@@ -1,18 +1,28 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function self(uid) { return request.auth != null && request.auth.uid == uid; }
+    // The maintenance flag is the only public system document.
+    function online() {
+      return !exists(/databases/$(database)/documents/system/maintenance)
+        || get(/databases/$(database)/documents/system/maintenance).data.enabled == false;
+    }
+    match /system/maintenance {
+      allow get: if true;
+      allow create, update: if admin() && request.resource.data.keys().hasOnly(['enabled'])
+        && request.resource.data.enabled is bool;
+    }
+    function self(uid) { return request.auth != null && request.auth.uid == uid && online(); }
     function profile() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
     function active(p) { return p.status == 'approved' && p.get('banned', false) == false; }
     function roleIn(p, roles) { return active(p) && p.role in roles; }
     function admin() { return request.auth != null && roleIn(profile(), ['admin']); }
-    function teacher() { return request.auth != null && roleIn(profile(), ['instructor', 'sub-teacher']); }
-    function staff() { return request.auth != null && roleIn(profile(), ['admin','instructor','sub-teacher']); }
-    function student(p) { return roleIn(p, ['student']) && request.auth.token.email_verified == true; }
+    function teacher() { return request.auth != null && online() && roleIn(profile(), ['instructor', 'sub-teacher']); }
+    function staff() { return admin() || teacher(); }
+    function student(p) { return online() && roleIn(p, ['student']) && request.auth.token.email_verified == true; }
     function approved() { return staff() || (request.auth != null && student(profile())); }
     function editor(p) {
       return active(p) && (p.role == 'admin' ||
-        (p.role in ['instructor','sub-teacher'] && p.get('canEditMarks',false) == true));
+        (online() && p.role in ['instructor','sub-teacher'] && p.get('canEditMarks',false) == true));
     }
 
     function text(v,n) { return v is string && v.size() <= n && !v.matches('.*[<>].*'); }
@@ -87,7 +97,7 @@ service cloud.firestore {
 
     match /batches/{batchId} {
       // Batch labels are needed before sign-in. Store no private data in batch documents.
-      allow read: if true;
+      allow read: if online() || admin();
       allow create,update: if admin();
       function assigned(p) { return batchId in p.get('assignedBatches',[]); }
       function batchStaff() { return admin() || (teacher() && assigned(profile())); }

@@ -246,6 +246,42 @@ await check('revoke video permission',put('admin','users/vstaff',{...instructor,
 await check('revoked video edit denied',editFilm('vstaff'),403);
 await check('admin video edit',editFilm('admin'));
 await check('admin video delete',request('admin','/'+movie,'DELETE'));
+const mode='system/maintenance';
+await check('no initial maintenance document',read(null,mode),404);
+await check('visitor cannot switch on',put(null,mode,{enabled:true}),403);
+await check('student cannot switch on',put('alice',mode,{enabled:true}),403);
+await check('instructor cannot switch on',put('editor',mode,{enabled:true}),403);
+await check('flag must be boolean',put('admin',mode,{enabled:'true'}),403);
+await check('no metadata in public flag',put('admin',mode,{enabled:true,uid:'admin'}),403);
+await check('admin starts maintenance',put('admin',mode,{enabled:true}));
+await check('public status',read(null,mode));
+await check('no system listing',query(null,'','system'),403);
+await check('visitor years hidden',read(null,batch),403);
+await check('block signups',put('joining','pendingRegistrations/joining',{email:'joining@example.invalid',alYear:'2027',fullName:'Example',registrationNo:'759'}),403);
+await check('block direct profile creation',put('joining','users/joining',{...student,status:'pending',email:'joining@example.invalid'}),403);
+for(const actor of ['alice','teacher','editor']){
+ await check('no bypass '+actor,put(actor,mode,{enabled:false}),403);
+ await check('no profile '+actor,read(actor,'users/'+actor),403);
+ for(const path of [batch,live,live+'/parts/mcq/marks/alice',boardPath,batch+'/videos/v',batch+'/homework/h',batch+'/materials/m',batch+'/doubts/d',batch+'/roster/alice']){
+  await check('maintenance '+actor+' '+path,read(actor,path),403);
+ }
+ await check('no exam types '+actor,query(actor,'','examTypes'),403);
+}
+await check('no profile change',put('alice','users/alice',{...student,fullName:'Test'}),403);
+await check('block assigned marks editor',pair('editor',draft,'alice','paused'),403);
+await check('block instructor material',stamped('teacher',handout+'maintenance',notes),403);
+await check('block video publisher',publish('vother',movie+'maintenance'),403);
+await check('no flag deletion',request('admin','/'+mode,'DELETE'),403);
+await check('admin profile during maintenance',read('admin','users/admin'));
+await check('admin batches during maintenance',query('admin','','batches'));
+await check('admin roster during maintenance',read('admin',batch+'/roster/alice'));
+await check('admin reads marks',read('admin',live+'/parts/mcq/marks/alice'));
+await check('admin can maintain marks',pair('admin',draft,'alice','duringMaintenance'));
+await check('admin stops maintenance',put('admin',mode,{enabled:false}));
+await check('public batches restored',read(null,batch));
+await check('student marks restored',read('alice',live+'/parts/mcq/marks/alice'));
+await check('teacher restored',read('teacher',batch+'/videos/v'));
+await check('editor restored',pair('editor',draft,'alice','resumed'));
 await check('revoke staff',put('admin','users/editor',{role:'instructor',status:'approved',assignedBatches:[],canEditMarks:true}));
 await check('revoked editor',pair('editor',draft,'alice','revoked'),403);
 await check('legacy test',put('admin',test+'legacy',{locked:false,maxMarks:75}));
